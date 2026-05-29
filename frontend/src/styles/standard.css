@@ -1,0 +1,354 @@
+/* 
+  Standard CSS Design System
+  Based on Fuso Field Fix Portal Design Requirements
+*/
+
+:root {
+    /* =========================================
+     Color System (Derived from Design Images)
+     ========================================= */
+
+    /* Brand Colors */
+    --color-brand-primary: #FF0000;
+    /* "Primary" / "Fuso Color" */
+    --color-brand-primary-hover: #D80C0C;
+    /* "Primary Hover" */
+    --color-brand-focus: #FFD4D4;
+    /* "Focus" Stroke */
+
+    /* Backgrounds */
+    --color-bg-default: #FFFFFF;
+    --color-bg-active: #FFF3F3;
+    /* "Active" Background */
+    --color-bg-hover: #F5F6F8;
+    /* "Hover" Background */
+    --color-bg-hover-light: #FAFAFA;
+    /* "Light Hover" */
+
+    /* App shell main area (matches legacy #f5f5f5) */
+    --color-page-canvas: #f5f5f5;
+
+    /* Extended red scale (Figma-aligned; used by Tailwind red-* utilities) */
+    --palette-red-50: #fff3f3;
+    --palette-red-100: #fee4e2;
+    --palette-red-200: #fecdca;
+    --palette-red-500: #f04438;
+    --palette-red-600: #d80c0c;
+    --palette-red-700: #b42318;
+    --palette-red-800: #912418;
+    --palette-red-900: #7a1d15;
+
+    /* Text Colors */
+    --color-text-heading: #364153;
+    /* "Heading" */
+    --color-text-sub: #6A7282;
+    /* "Sub Text" */
+    --color-text-white: #FFFFFF;
+    --color-text-primary: #FF0000;
+    /* "Primary" Text */
+    --color-text-primary-hover: #D80C0C;
+    /* "Primary Hover" Text */
+
+    /* Borders & Strokes */
+    --color-border-default: #E7E7E7;
+    /* "Default" Stroke */
+    --color-border-primary: #D80C0C;
+    /* "Primary" Stroke */
+    --Strokes-Primary: var(--color-border-primary);
+    /* Figma / legacy alias — use in border: 1px solid var(--Strokes-Primary, #D80C0C) */
+    --color-border-hover: #C3C3C3;
+    /* "Hover" Stroke */
+    --color-border-focus: #FFD4D4;
+    /* "Focus" Stroke */
+    --color-border-disabled: #ADADAD;
+    /* "Disabled" Stroke */
+
+    /* Status Colors */
+    --color-status-green-dark: #5BC983;
+    --color-status-green: #A0F1BD;
+    --color-status-yellow: #F0D6A1;
+    --color-status-red: #FFB3B3;
+    --color-status-gray: #D7DEE8;
+    --color-active-blue: #155DFC;
+
+    /* Functional Colors */
+    --color-success: #16A74E;
+    /* "Green" Text */
+    --color-warning: #FFA433;
+    /* "Yellow" Text */
+    --color-recall-green: #449762;
+    --color-service-red: #C75555;
+
+    /* =========================================
+     Typography
+     ========================================= */
+    --font-family-base: 'Poppins', sans-serif;
+
+    /* Screenshot hierarchy inference */
+    --font-size-base: 14px;
+    --font-size-lg: 16px;
+    --font-size-xl: 18px;
+    --font-size-2xl: 22px;
+
+    /* Data tables (shared with ui/table variant=data and raw tables) */
+    --table-header-bg: #F5F6F8;
+    --table-header-text: #6A7282;
+    --table-body-text: #364153;
+    --table-row-odd-bg: #FFFFFF;
+    --table-row-even-bg: #FAFAFA;
+    --table-border: #E7E7E7;
+    --table-cell-padding-y: 8px;
+    --table-cell-padding-x: 12px;
+}
+
+/* =========================================
+   Standard Component Classes
+   ========================================= */
+
+/* Buttons */
+.std-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 40px;
+    padding: 8px 16px;
+    border-radius: 8px;
+    font-family: var(--font-family-base);
+    font-size: 14px;
+    font-weight: 500;
+    transition: all 0.2s ease-in-out;
+    cursor: pointer;
+    border: 1px solid transparent;
+    gap: 8px;
+}
+
+.std-btn-primary {
+    background-color: #fff;
+    color: #6a7282;
+    border-color: #6a7282;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
+.std-btn-primary:hover {
+    background-color: #f5f6f8;
+    color: #6a7282;
+    border-color: #6a7282;
+}
+
+.std-btn-primary:active {
+    transform: translateY(1px);
+}
+
+.std-btn-secondary {
+    background-color: var(--color-bg-default);
+    color: var(--color-text-heading);
+    border-color: var(--color-border-default);
+}
+
+.std-btn-secondary:hover {
+    background-color: var(--color-bg-hover);
+    border-color: var(--color-border-hover);
+    color: var(--color-text-heading);
+}
+
+.std-btn-outline {
+    background-color: #fff;
+    color: #6a7282;
+    border-color: #6a7282;
+}
+
+.std-btn-outline:hover {
+    background-color: #f5f6f8;
+    color: #6a7282;
+    border-color: #6a7282;
+}
+
+.std-btn-ghost {
+    background-color: transparent;
+    color: var(--color-text-sub);
+    border-color: transparent;
+}
+
+.std-btn-ghost:hover {
+    background-color: var(--color-bg-hover);
+    color: var(--color-text-heading);
+}
+
+/* Inputs */
+.std-input {
+    display: flex;
+    height: 40px;
+    width: 100%;
+    border-radius: 8px;
+    border: 1px solid var(--color-border-default);
+    background-color: var(--color-bg-default);
+    padding: 8px 12px;
+    font-family: var(--font-family-base);
+    font-size: 14px;
+    color: var(--color-text-heading);
+    transition: all 0.2s;
+}
+
+.std-input:hover {
+    border-color: var(--color-border-hover);
+}
+
+.std-input:focus {
+    outline: none;
+    border-color: var(--color-brand-primary);
+    /* Primary red border on focus? Or focus pink? */
+    /* Often UI guides specify specific focus rings. Matching "Strokes -> Focus" #FFD4D4 which is pinkish */
+    box-shadow: 0 0 0 3px var(--color-border-focus);
+    border-color: var(--color-brand-primary);
+}
+
+.std-input::placeholder {
+    color: var(--color-border-disabled);
+}
+
+/* Cards */
+.std-card {
+    background-color: var(--color-bg-default);
+    border: 1px solid var(--color-border-default);
+    border-radius: 12px;
+    /* Slightly larger radius for cards usually */
+    padding: 24px;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+}
+
+/* Layout Utilities */
+.std-layout-sidebar {
+    width: 260px;
+    background-color: var(--color-bg-default);
+    border-right: 1px solid var(--color-border-default);
+}
+
+.std-layout-header {
+    height: 88px;
+    background-color: var(--color-bg-default);
+    border-bottom: 1px solid var(--color-border-default);
+}
+
+/* Text Utilities */
+.std-text-heading {
+    color: var(--color-text-heading);
+    font-weight: 600;
+}
+
+.std-text-sub {
+    color: var(--color-text-sub);
+    font-size: 13px;
+}
+
+.std-text-primary {
+    color: var(--color-text-primary);
+}
+
+/* Status Badges */
+.std-badge {
+    display: inline-flex;
+    align-items: center;
+    border-radius: 4px;
+    padding: 2px 8px;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1;
+}
+
+.std-badge-green {
+    background-color: var(--color-status-green);
+    color: #064E3B;
+    /* Darker green text for contrast */
+}
+
+.std-badge-red {
+    background-color: var(--color-status-red);
+    color: #7F1D1D;
+    /* Darker red text for contrast */
+}
+
+.std-badge-yellow {
+    background-color: var(--color-status-yellow);
+    color: #78350F;
+}
+
+/* Navigation Item */
+.std-nav-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 12px;
+    border-radius: 8px;
+    font-size: 14px;
+    color: var(--color-text-heading);
+    text-decoration: none;
+    transition: all 0.2s;
+    border-left: 2px solid transparent;
+}
+
+.std-nav-item:hover {
+    background-color: var(--color-bg-hover);
+}
+
+.std-nav-item.active {
+    background-color: var(--color-bg-active);
+    color: var(--color-text-primary-hover);
+    border-left-color: var(--color-border-primary);
+    font-weight: 500;
+}
+
+/* Raw / legacy <table> markup — same tokens as ui/table variant=data */
+.std-data-table {
+    width: 100%;
+    border-collapse: collapse;
+    background: var(--table-row-odd-bg);
+    font-size: 14px;
+}
+
+.std-data-table thead {
+    background: var(--table-header-bg);
+}
+
+.std-data-table th {
+    padding: var(--table-cell-padding-y) var(--table-cell-padding-x);
+    text-align: left;
+    font-weight: 500;
+    font-size: 14px;
+    color: var(--table-header-text);
+    border-bottom: 1px solid var(--table-border);
+    border-right: 1px solid var(--table-border);
+    vertical-align: middle;
+    white-space: nowrap;
+}
+
+.std-data-table th:last-child {
+    border-right: none;
+}
+
+.std-data-table td {
+    padding: var(--table-cell-padding-y) var(--table-cell-padding-x);
+    color: var(--table-body-text);
+    border-bottom: 1px solid var(--table-border);
+    border-right: 1px solid var(--table-border);
+    vertical-align: middle;
+}
+
+.std-data-table td:last-child {
+    border-right: none;
+}
+
+.std-data-table tbody tr:nth-child(odd) {
+    background: var(--table-row-odd-bg);
+}
+
+.std-data-table tbody tr:nth-child(even) {
+    background: var(--table-row-even-bg);
+}
+
+.std-data-table tbody tr:hover {
+    background: var(--table-header-bg) !important;
+}
+
+.std-data-table tbody tr:last-child td {
+    border-bottom: none;
+}

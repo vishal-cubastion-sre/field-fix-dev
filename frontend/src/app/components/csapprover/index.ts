@@ -1,0 +1,1 @@
+export { CSApproverFieldFixDetail } from "./CSApproverFieldFixDetail";

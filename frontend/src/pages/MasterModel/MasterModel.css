@@ -1,0 +1,145 @@
+.manage-master-model-container {
+  padding: 0;
+  background: transparent;
+  width: 100%;
+}
+
+.master-model-content {
+  padding: 0;
+}
+
+.master-model-tab-content {
+  padding: 0;
+}
+
+/* Match left-panel behavior with Manage Roles screen; fluid width for high-DPI / narrow viewports */
+.masters-list-column {
+  flex: 0 0 auto;
+  width: clamp(11rem, 22vw, 15.625rem);
+  max-width: 15.625rem;
+  padding-right: 1.5rem;
+  display: flex;
+  flex-direction: column;
+}
+
+.masters-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.master-item {
+  width: 100%;
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  text-align: left;
+  padding: 0.875rem 1rem;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 0.95rem;
+  font-weight: 400;
+  color: #374151;
+  background: transparent;
+  border: 1px solid transparent;
+  transition: all 0.2s;
+}
+
+.master-item:hover {
+  background: #f3f4f6;
+  color: #1f2937;
+}
+
+.master-item.selected {
+  background: #fff3f3;
+  border-bottom: 1px solid #d80c0c;
+  color: #d80c0c;
+  font-weight: 400;
+}
+
+@media (max-width: 1536px) {
+  .masters-list-column {
+    padding-right: 1rem;
+  }
+
+  .master-item {
+    padding: 0.625rem 0.75rem;
+    font-size: 0.875rem;
+  }
+}
+
+@media (min-width: 769px) and (max-width: 1024px) {
+  .masters-list-column {
+    padding-right: 1rem;
+  }
+}
+
+.page-container {
+  padding: 2rem;
+  min-height: 100vh;
+  background: #f5f5f5;
+}
+
+.page-header {
+  margin-bottom: 2rem;
+}
+
+.page-header h1 {
+  color: #333;
+  margin-bottom: 0.5rem;
+}
+
+.breadcrumb {
+  color: #666;
+  font-size: 0.9rem;
+  margin: 0;
+}
+
+.page-content {
+  max-width: 1200px;
+}
+
+.card {
+  background: white;
+  padding: 2rem;
+  border-radius: 8px;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+}
+
+.card h2 {
+  color: #333;
+  margin-bottom: 1rem;
+}
+
+.placeholder-content {
+  padding: 3rem;
+  text-align: center;
+  color: #999;
+  background: #f9f9f9;
+  border-radius: 4px;
+  margin-top: 1rem;
+}
+
+@media (max-width: 768px) {
+  .masters-list-column {
+    width: 100%;
+    padding-right: 0;
+    padding-bottom: 1.5rem;
+    border-bottom: 1px solid #e5e7eb;
+  }
+
+  .masters-list {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  .master-item {
+    flex: 1 1 auto;
+    min-width: 120px;
+  }
+}
+
+
+
+

@@ -1,0 +1,66 @@
+.access-object-row {
+  transition: background-color 0.2s;
+}
+
+.access-object-row:hover {
+  background-color: #f8f9fa;
+}
+
+.access-object-cell {
+  text-align: left !important;
+}
+
+.access-object-content {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.expand-button {
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 0.25rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #6b7280;
+  transition: all 0.2s ease;
+  width: 20px;
+  height: 20px;
+}
+
+.expand-button:hover {
+  color: #374151;
+}
+
+.chevron-icon {
+  transition: transform 0.2s ease;
+  color: currentColor;
+}
+
+.chevron-icon.expanded {
+  transform: rotate(180deg);
+}
+
+.spacer {
+  width: 1rem;
+}
+
+.access-object-name {
+  color: #333;
+  font-size: 0.9rem;
+}
+
+.permission-cell {
+  padding: 0.5rem !important;
+}
+
+.permission-checkboxes {
+  display: flex;
+  gap: 1rem;
+  justify-content: center;
+  align-items: center;
+}
+
+

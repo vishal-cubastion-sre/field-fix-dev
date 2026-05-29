@@ -1,0 +1,17 @@
+-- Migration to complete QM User Flow as per BRD
+ALTER TABLE field_fixes 
+ADD COLUMN IF NOT EXISTS ff_qm_code_number VARCHAR(50),
+ADD COLUMN IF NOT EXISTS target_date_overridden BOOLEAN DEFAULT FALSE,
+ADD COLUMN IF NOT EXISTS budget_allocated DECIMAL(15, 2),
+ADD COLUMN IF NOT EXISTS cft_number VARCHAR(50),
+ADD COLUMN IF NOT EXISTS cft_type VARCHAR(50),
+ADD COLUMN IF NOT EXISTS work_description TEXT,
+ADD COLUMN IF NOT EXISTS work_summary TEXT,
+ADD COLUMN IF NOT EXISTS reason_for_return TEXT,
+ADD COLUMN IF NOT EXISTS reason_for_re_release TEXT,
+ADD COLUMN IF NOT EXISTS revised_by VARCHAR(100),
+ADD COLUMN IF NOT EXISTS revised_date TIMESTAMP,
+ADD COLUMN IF NOT EXISTS revision_remarks TEXT;
+
+ALTER TABLE field_fix_parts
+ADD COLUMN IF NOT EXISTS source_of_supply VARCHAR(255);

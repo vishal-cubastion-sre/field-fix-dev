@@ -1,0 +1,50 @@
+Field Fix document generation — template notes
+==============================================
+
+Storage: files in this folder (or Azure blob path templates/field-fix/<filename> per fieldFixTemplateLoader).
+
+-------------------------------------------------------------------------------
+COVER LETTER — Recall (000_Recall Brake Dragging EU_cover letter.docx)
+-------------------------------------------------------------------------------
+Edit the Word file in Microsoft Word: replace static text with ONE continuous run
+per placeholder (docxtemplater). Use the tags below; names match buildFieldFixDocumentContext().
+
+Header
+  {{date}}                 — Letter date, DD.MM.YYYY (qm_release_date, else target, else today)
+  {{reference_id}}         — ff_qm_code_number or pqr_trp_number
+  {{recipient_to}}         — Multi-line “To” block; default boilerplate if not set on record
+
+Recall details (table / body)
+  {{cft_no}}               — CFT number (alias: existing {{cft_number}})
+  {{cft_team}}             — CFT team / type (cft_type), e.g. “Brake Axle”
+  {{title}}                — Campaign title (same as {{campaign_title}} / field fix name)
+  {{model}}                — Vehicle model name
+  {{number_of_affected_vehicles}} — e.g. “Total: N units (subject to master data)”
+  {{failure_description}}  — work_description
+  {{effective_timing}}     — DD.MM.YYYY from qm_release_date / target_end_date
+  {{description_of_work}}  — work_summary
+  {{manufacturer_key}}     — vehicle model_code (comma-separated OEM keys can be added later)
+  {{ec_type_approval}}     — optional; empty unless stored on field fix
+
+Treatment of old parts (checkboxes — use ONE option true)
+  {{#isDisposal}}…{{/isDisposal}}   — truthy if treatment_of_parts contains “disposal” (when column exists)
+  {{#isReturn}}…{{/isReturn}}
+  {{#isOther}}…{{/isOther}}
+  Aliases: {{#is_disposal}}…{{/is_disposal}} etc.
+
+Also available: existing merged fields (vin_count, wsc_code, qm_code, work_steps_formatted, …).
+
+If the file has no tags, set FIELD_FIX_DOCX_APPEND_PLACEHOLDERS=true to append a fallback block (dev only).
+
+-------------------------------------------------------------------------------
+WORK ORDER (XLSX)
+-------------------------------------------------------------------------------
+ExcelJS fills anchor cells: B2 (title), B3 (CFT), F2 (WSC), F3 (labor hours), A10 (work summary), procedures from A15.
+
+-------------------------------------------------------------------------------
+REGION-SCOPED DOWNLOADS (CS)
+-------------------------------------------------------------------------------
+Optional: ?region_id=<uuid> on GET .../documents/:type/download
+
+-------------------------------------------------------------------------------
+After editing templates, re-seed Azure if used: node backend/scripts/seed-field-fix-templates-to-blob.js

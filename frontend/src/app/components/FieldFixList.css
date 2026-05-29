@@ -1,0 +1,162 @@
+/* Status tabs: single-line strip + horizontal scroll when viewport is tight (high OS zoom / many tabs) */
+.field-fix-status-tabs {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  flex-wrap: nowrap;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 2px;
+}
+
+.field-fix-status-tabs .tab-button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+/* Field Fix list — tab links + flexible search (Manage Users shell classes) */
+
+.user-management-wrapper a.tab-button {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.field-fix-search-grow {
+  flex: 1;
+  min-width: 200px;
+  max-width: 100%;
+}
+
+.field-fix-search-grow .search-input {
+  width: 100%;
+  max-width: 520px;
+}
+
+.field-fix-export-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--Strokes-Primary, #d80c0c);
+  color: #ff0000;
+  border-radius: 8px;
+  background: #fff;
+  font-size: 0.875rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.field-fix-export-button:hover {
+  background: #fff3f3;
+}
+
+.field-fix-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border: 1px solid #e7e7e7;
+  border-radius: 8px;
+  background: #fff;
+  color: #374151;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.field-fix-icon-button:hover {
+  background: #f9fafb;
+}
+
+/* Record count styling for Field Fix list page headers */
+.user-management-wrapper h1.field-fix-page-title .field-fix-title-count {
+  color: #6A7282 !important;
+  -webkit-text-fill-color: #6A7282 !important;
+  font-size: 14px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+.user-management-wrapper h1.field-fix-page-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.5rem;
+  margin-bottom: 0 !important;
+  font-size: 20px;
+}
+
+/* Balanced gap from title row to tabs (not stacked Manage Users margins, not flush) */
+.user-management-wrapper .field-fix-list-page-header.page-header {
+  margin-bottom: 1.25rem;
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.user-management-wrapper .field-fix-list-title-row.users-header-section {
+  margin-bottom: 0;
+}
+
+/*
+ * Field Fix list table: override Common.css `table { width: 100% }` so column widths
+ * stay fixed and headers/body stay aligned when scrolling horizontally.
+ */
+.user-management-wrapper .users-table-container.ff-field-fix-list-scroll {
+  overflow-x: auto;
+  overflow-y: visible;
+}
+
+.user-management-wrapper .users-table-container.ff-field-fix-list-scroll table.ff-field-fix-list-table {
+  width: max-content !important;
+  min-width: 100%;
+  table-layout: fixed !important;
+  border-collapse: collapse;
+  box-shadow: none;
+}
+
+.user-management-wrapper .users-table-container.ff-field-fix-list-scroll table.ff-field-fix-list-table--wide {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.user-management-wrapper .users-table-container.ff-field-fix-list-scroll table.ff-field-fix-list-table th,
+.user-management-wrapper .users-table-container.ff-field-fix-list-scroll table.ff-field-fix-list-table td {
+  overflow: hidden;
+  box-sizing: border-box;
+  vertical-align: middle;
+}
+
+/* WSC token wrap — row flow; chips stay content-width (global button CSS can stretch otherwise). */
+.ff-list-wsc-tag-wrap {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  align-items: flex-start;
+  align-content: flex-start;
+  justify-content: flex-start;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+}
+
+.ff-list-wsc-tag-wrap > button {
+  flex: 0 0 auto !important;
+  width: auto !important;
+  max-width: max-content !important;
+}
+
+.ff-field-fix-list-table .ff-list-country-cell,
+.ff-field-fix-list-table .ff-list-region-cell {
+  overflow: hidden;
+}
+
+.ff-field-fix-list-table .ff-list-country-cell > *,
+.ff-field-fix-list-table .ff-list-region-cell > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
