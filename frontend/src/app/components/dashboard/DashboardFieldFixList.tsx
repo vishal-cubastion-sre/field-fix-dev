@@ -290,7 +290,7 @@ export function DashboardFieldFixList({
               <Button
                 type="button"
                 variant="outline"
-                className="h-10 rounded-[8px] border-[#D0D5DD] bg-white px-4 text-[13px] font-semibold text-[#667085] hover:bg-[#F9FAFB]"
+                className={DASHBOARD_PRIMARY_ACTION_BUTTON_CLASS}
                 onClick={() => {
                   setSearchQuery("");
                   setQuickFilter("all");

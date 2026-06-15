@@ -1,6 +1,30 @@
 import { DashboardService } from '../services/DashboardService.js';
 import { DashboardBudgetService } from '../services/DashboardBudgetService.js';
 import { DashboardPartsService } from '../services/DashboardPartsService.js';
+import {
+  getD2sKpiIngestStatus,
+  ingestLatestKpiBlob,
+} from '../services/d2s/D2sKpiBlobIngestService.js';
+
+function parsePartsOverviewFilters(query = {}) {
+  const filters = {};
+  if (query.q) filters.q = String(query.q);
+  if (query.status) filters.status = String(query.status);
+  if (query.cft_number) filters.cft_number = String(query.cft_number);
+  if (query.campaign_type) filters.campaign_type = String(query.campaign_type);
+  if (query.region_id) filters.region_id = String(query.region_id);
+  if (query.country_names) filters.country_names = String(query.country_names);
+  if (query.year) filters.year = String(query.year);
+  if (query.release_date_from) filters.release_date_from = String(query.release_date_from);
+  if (query.release_date_to) filters.release_date_to = String(query.release_date_to);
+  if (query.completion_min !== undefined && query.completion_min !== '') {
+    filters.completion_min = Number(query.completion_min);
+  }
+  if (query.completion_max !== undefined && query.completion_max !== '') {
+    filters.completion_max = Number(query.completion_max);
+  }
+  return filters;
+}
 
 export class DashboardController {
   /**
@@ -109,14 +133,42 @@ export class DashboardController {
    */
   static async getPartsOverview(req, res, next) {
     try {
-      const rcRegionId = req.query.rc_region_id || null;
-      const limit = Math.min(Math.max(1, parseInt(req.query.limit, 10) || 50), 200);
+      const { rc_region_id: rcRegionId, page, page_size: pageSizeParam, limit, include_totals: includeTotalsParam } =
+        req.query;
+      const safePage = Math.max(1, parseInt(page, 10) || 1);
+      const pageSize = Math.min(Math.max(1, parseInt(pageSizeParam, 10) || 10), 50);
+      const legacyLimit =
+        limit != null
+          ? Math.min(Math.max(1, parseInt(limit, 10) || 1), 500)
+          : null;
+      const includeTotals = includeTotalsParam !== 'false' && includeTotalsParam !== '0';
+      const filters = parsePartsOverviewFilters(req.query);
       const data = await DashboardPartsService.getPartsOverview({
-        rcRegionId,
+        rcRegionId: rcRegionId || null,
         user: req.user || null,
-        limit,
+        page: safePage,
+        pageSize,
+        limit: Number.isFinite(legacyLimit) ? legacyLimit : null,
+        filters,
+        includeTotals,
       });
       res.json(data);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /** GET /api/dashboard/parts-overview/totals — grand totals for summary cards */
+  static async getPartsOverviewTotals(req, res, next) {
+    try {
+      const { rc_region_id: rcRegionId } = req.query;
+      const filters = parsePartsOverviewFilters(req.query);
+      const totals = await DashboardPartsService.getPartsTotals({
+        rcRegionId: rcRegionId || null,
+        user: req.user || null,
+        filters,
+      });
+      res.json(totals);
     } catch (error) {
       next(error);
     }
@@ -139,6 +191,29 @@ export class DashboardController {
       });
       res.json(data);
     } catch (error) {
+      next(error);
+    }
+  }
+
+  /** GET /api/dashboard/d2s-kpi/status — latest Azure blob + last ingest run */
+  static async getD2sKpiIngestStatus(req, res, next) {
+    try {
+      res.json(await getD2sKpiIngestStatus());
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /** POST /api/dashboard/d2s-kpi/ingest — manual sync from Azure blob */
+  static async ingestD2sKpiBlob(req, res, next) {
+    try {
+      const force = Boolean(req.body?.force);
+      const result = await ingestLatestKpiBlob({ force });
+      res.json(result);
+    } catch (error) {
+      if (error.statusCode === 503 || error.statusCode === 404) {
+        return res.status(error.statusCode).json({ error: error.message });
+      }
       next(error);
     }
   }

@@ -108,7 +108,7 @@ export function FieldFixNotificationsPage({ userRole, roRegionId = null, gdCount
     void loadList();
   }, [fieldFixId, notificationId, loadList]);
 
-  /** Legacy URL `/field-fixes/:id/notifications/new` → list + open create modal (CS only) */
+  /** Legacy URL `/field-fixes/:id/notifications/new` → list + open create modal (CS or RO) */
   useEffect(() => {
     if (notificationId !== "new") return;
     navigate(listPath, { replace: true });

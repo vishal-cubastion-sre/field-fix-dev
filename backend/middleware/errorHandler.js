@@ -15,10 +15,14 @@ export const errorHandler = (err, req, res, next) => {
 
   res.status(statusCode).json({
     error: message,
-    ...(process.env.NODE_ENV === 'development' && { 
+    ...(err.code && { code: err.code }),
+    ...(Array.isArray(err.falconErrors) &&
+      err.falconErrors.length > 0 && { falcon_errors: err.falconErrors }),
+    ...(err.falconResponse && { falcon_response: err.falconResponse }),
+    ...(process.env.NODE_ENV === 'development' && {
       details: err.details,
-      stack: err.stack 
+      stack: err.stack,
     }),
-    ...(err.errors && { errors: err.errors })
+    ...(err.errors && { errors: err.errors }),
   });
 };

@@ -5,7 +5,9 @@ This project includes a **public, Basic-Auth protected** mock surface that mimic
 - `FS_FPS-7872_FALCON_FFP_VinList_v0.2.pdf` (VinList + VinFile synchronous XML APIs)
 - `FS_FPS-4253_FALCON_FFP_Interfacev0.2.pdf` (FieldFixPortal CSV batch via SFTP)
 
-The real Falcon APIs/files are not available yet, so these endpoints return **sample data** while keeping **format + validation behavior** aligned to the contracts.
+These endpoints return **sample data** for local development while keeping **format + validation behavior** aligned to older XML/CSV contracts.
+
+For the **production JSON APIs** (`fieldFixSubmission`, `fieldFixVinAssociation`), see [falcon-api.md](./falcon-api.md). Dashboard metrics still use **file-sharing CSV** tables, not those JSON endpoints.
 
 ## Authentication
 

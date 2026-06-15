@@ -1,4 +1,5 @@
 import ExcelJS from 'exceljs';
+import { resolveWorkOrderStyles } from './workOrderExcelStyles.js';
 
 /**
  * Fills the field-fix Work Order XLSX template.
@@ -31,10 +32,18 @@ export async function renderWorkOrderXlsx(templateBuffer, ctx) {
     throw new Error('Work order template has no worksheets');
   }
 
+  // Reference templates ship with view=pageBreakPreview which makes Excel show
+  // a large grey "Page 1" watermark and blue page-break lines — not document content.
+  normalizeWorkOrderSheetView(ws);
+
   const regionScoped = Boolean(ctx.region_scoped);
   const blocks = regionScoped && Array.isArray(ctx.region_blocks)
     ? ctx.region_blocks
-    : (Array.isArray(ctx.wsc_blocks) ? ctx.wsc_blocks : []);
+    : (Array.isArray(ctx.work_order_blocks) && ctx.work_order_blocks.length > 0
+        ? ctx.work_order_blocks
+        : (Array.isArray(ctx.wsc_blocks) ? ctx.wsc_blocks : []));
+
+  clearTemplateCaptionRow(ws);
 
   if (blocks.length === 0) {
     // Legacy single-block fallback: same anchors as the previous renderer.
@@ -53,34 +62,33 @@ export async function renderWorkOrderXlsx(templateBuffer, ctx) {
       row += 1;
     }
 
+    finalizeWorkOrderPrintArea(ws, 20);
     const buf = await wb.xlsx.writeBuffer();
     return Buffer.from(buf);
   }
 
   // ---- Multi-region path ----
-  // Capture style anchors from the template before we clear/rewrite.
-  const styleHeader = cloneStyle(ws.getCell('B7'));
-  const styleHeaderAdmin = cloneStyle(ws.getCell('K7'));
-  const styleData = cloneStyle(ws.getCell('B8'));
-  const styleSub = cloneStyle(ws.getCell('F11'));
-  const styleCountries = cloneStyle(ws.getCell('B6'));
-  const styleTitle = cloneStyle(ws.getCell('B4'));
+  // Capture style anchors from the template; fall back to reference blue-header styling
+  // when the source file is the plain seed template (no fills on B7).
+  const {
+    styleHeader,
+    styleHeaderAdmin,
+    styleData,
+    styleSub,
+    styleCountries,
+    styleTitle,
+  } = resolveWorkOrderStyles(ws);
 
-  // Title row stays at B4.
+  // Title row stays at B4; clear leftover placeholder cells from seed templates.
   ws.getCell('B4').value = String(ctx.campaign_title || ctx.title || '');
   ws.getCell('B4').style = styleTitle;
+  ws.getCell('C4').value = null;
 
-  // Clear the existing single-block area (rows 6–11) so we can rewrite cleanly.
-  unmergeRangesIntersecting(ws, 6, 11);
-  for (let r = 6; r <= 11; r++) {
-    const row = ws.getRow(r);
-    for (let c = 1; c <= 11; c++) {
-      const cell = row.getCell(c);
-      cell.value = null;
-    }
-  }
+  // Wipe template sample rows (values, styles, merges) so leftover borders do not appear below data.
+  scrubWorkOrderSheetArea(ws, 6, 45);
 
   let cursor = 6;
+  let lastTableRow = 6;
   for (const block of blocks) {
     cursor = writeBlock(ws, cursor, block, {
       styleHeader,
@@ -89,10 +97,13 @@ export async function renderWorkOrderXlsx(templateBuffer, ctx) {
       styleSub,
       styleCountries,
     });
-    // 1-row gap between blocks for readability (matches the screenshot's spacing).
+    lastTableRow = cursor - 1;
+    scrubWorkOrderSheetArea(ws, cursor, cursor);
     cursor += 1;
   }
 
+  scrubWorkOrderTableTail(ws, lastTableRow + 1, 45);
+  finalizeWorkOrderPrintArea(ws, lastTableRow);
   const buf = await wb.xlsx.writeBuffer();
   return Buffer.from(buf);
 }
@@ -152,27 +163,22 @@ function writeBlock(ws, startRow, block, styles) {
     setCell(ws, r, 3, i === 0 ? String(block.model || '') : '', styles.styleData);
     setCell(ws, r, 4, i === 0 ? String(block.failure_description || '') : '', styles.styleData);
     setCell(ws, r, 5, i === 0 ? String(block.dom_exp || '') : '', styles.styleData);
-    // F Work Description, G Allowable Labor Time, H MFTBC Internal Order -- per-row
+    // F Work Description, G Allowable Labor Time
     setCell(ws, r, 6, String(p.description_text || ''), styles.styleData);
     setCell(ws, r, 7, p.labor_hours != null ? Number(p.labor_hours) : '', styles.styleData);
-    setCell(ws, r, 8, String(p.mftbc_internal_order || ''), styles.styleData);
-    // I Distributor warranty No., J Number of units, K Administration -- only first row
-    setCell(ws, r, 9, i === 0 ? String(block.warranty_distributor_no || '') : '', styles.styleData);
+    // H MFTBC Internal Order = Code Gen accounting order (e.g. M7-33-**-AC), block-level
+    setCell(ws, r, 8, i === 0 ? String(block.warranty_distributor_no || '') : '', styles.styleData);
+    // I Distributor warranty order No. = WSC + step (e.g. FC10023 10), per procedure row
+    setCell(ws, r, 9, String(p.mftbc_internal_order || ''), styles.styleData);
+    // J Number of units, K Administration -- only first row
     setCell(ws, r, 10, i === 0 ? Number(block.vin_count) || 0 : '', styles.styleData);
     setCell(ws, r, 11, i === 0 ? '2,000yen equivalent local currency' : '', styles.styleData);
   }
 
-  // ---- Sub-row ----
-  setCell(ws, subRow, 2, '', styles.styleData);
-  setCell(ws, subRow, 3, '', styles.styleData);
-  setCell(ws, subRow, 4, '', styles.styleData);
-  setCell(ws, subRow, 5, '', styles.styleData);
+  // ---- Sub-row (last row of the table — borders end here) ----
   setCell(ws, subRow, 6, 'Other miscellaneous cost', styles.styleSub);
   setCell(ws, subRow, 7, 'Actual time', styles.styleSub);
-  setCell(ws, subRow, 8, '', styles.styleData);
   setCell(ws, subRow, 9, 'Non OEM parts', styles.styleSub);
-  setCell(ws, subRow, 10, '', styles.styleData);
-  setCell(ws, subRow, 11, '', styles.styleData);
 
   // ---- Merges ----
   // B/C/D/E/J/K span all data rows + sub-row.
@@ -181,9 +187,9 @@ function writeBlock(ws, startRow, block, styles) {
       ws.mergeCells(firstDataRow, col, lastDataRow + 1, col);
     }
   }
-  // I (Distributor warranty) spans only the procedure rows; sub-row I = "Non OEM parts".
+  // H (MFTBC Internal Order / accounting) is one value for the block; sub-row H stays in sub-row text.
   if (lastDataRow > firstDataRow) {
-    ws.mergeCells(firstDataRow, 9, lastDataRow, 9);
+    ws.mergeCells(firstDataRow, 8, lastDataRow, 8);
   }
 
   // Set a comfortable row height for procedure rows so wrap text reads cleanly.
@@ -191,6 +197,8 @@ function writeBlock(ws, startRow, block, styles) {
     const row = ws.getRow(r);
     if (!row.height) row.height = 22;
   }
+
+  applyTableOutline(ws, bannerRow, subRow, 2, 11, styles.styleData);
 
   return subRow + 1; // next free row
 }
@@ -201,9 +209,108 @@ function setCell(ws, row, col, value, style) {
   cell.style = style;
 }
 
-function cloneStyle(cell) {
-  // exceljs styles are plain JSON-serialisable objects; deep clone for safety.
-  return JSON.parse(JSON.stringify(cell.style || {}));
+function clearCell(ws, row, col) {
+  const cell = ws.getCell(row, col);
+  cell.value = null;
+  cell.style = {};
+}
+
+/** Remove values, borders, and fills from a row range (template debris). */
+function scrubWorkOrderSheetArea(ws, startRow, endRow, startCol = 1, endCol = 11) {
+  unmergeRangesIntersecting(ws, startRow, endRow);
+  for (let r = startRow; r <= endRow; r++) {
+    const row = ws.getRow(r);
+    for (let c = startCol; c <= endCol; c++) {
+      const cell = row.getCell(c);
+      cell.value = null;
+      cell.style = {};
+    }
+  }
+}
+
+/** Strip leftover template rows below the last table row (e.g. sample rows 10–11). */
+function scrubWorkOrderTableTail(ws, fromRow, throughRow) {
+  if (fromRow > throughRow) return;
+  scrubWorkOrderSheetArea(ws, fromRow, throughRow);
+}
+
+const THIN = { style: 'thin', color: { argb: 'FF000000' } };
+
+/**
+ * Draw a single thin outline around the table block so interior empty cells
+ * (merged tails, sub-row padding) do not show stray column borders.
+ */
+function applyTableOutline(ws, topRow, bottomRow, leftCol, rightCol, innerStyle) {
+  for (let r = topRow; r <= bottomRow; r++) {
+    for (let c = leftCol; c <= rightCol; c++) {
+      const cell = ws.getCell(r, c);
+      const isTop = r === topRow;
+      const isBottom = r === bottomRow;
+      const isLeft = c === leftCol;
+      const isRight = c === rightCol;
+      const onEdge = isTop || isBottom || isLeft || isRight;
+      if (!onEdge) continue;
+
+      const base = { ...(cell.style || {}) };
+      const border = { ...(base.border || {}) };
+      if (isTop) border.top = THIN;
+      if (isBottom) border.bottom = THIN;
+      if (isLeft) border.left = THIN;
+      if (isRight) border.right = THIN;
+      cell.style = {
+        ...base,
+        border,
+        font: base.font || innerStyle?.font,
+        alignment: base.alignment || innerStyle?.alignment,
+        fill: base.fill,
+      };
+    }
+  }
+}
+
+/**
+ * Open in Normal view (not Page Break Preview). The latter draws "Page 1" and blue margins.
+ */
+function normalizeWorkOrderSheetView(ws) {
+  ws.views = [
+    {
+      state: 'normal',
+      style: 'normal',
+      showGridLines: true,
+      showRowColHeaders: true,
+      zoomScale: 100,
+    },
+  ];
+  if (ws.model?.views?.length) {
+    for (const v of ws.model.views) {
+      v.style = 'normal';
+      v.state = 'normal';
+    }
+  }
+}
+
+/** Shrink print area to generated content so Excel does not grey-out unused rows/cols. */
+function finalizeWorkOrderPrintArea(ws, lastRow) {
+  const endRow = Math.max(Number(lastRow) || 10, 8);
+  ws.pageSetup = {
+    ...(ws.pageSetup || {}),
+    printArea: `A1:K${endRow}`,
+    fitToPage: false,
+    scale: 100,
+  };
+}
+
+/** Remove programmatic seed captions (e.g. "CS Regional Work Order Template (v1)"). */
+function clearTemplateCaptionRow(ws) {
+  const a1 = ws.getCell('A1');
+  const text = String(a1.value || '').trim();
+  if (text && /template\s*\(v\d+\)/i.test(text)) {
+    a1.value = null;
+  }
+  const c4 = ws.getCell('C4');
+  if (typeof c4.value === 'string' && c4.value.includes('{{')) {
+    c4.value = null;
+  }
 }
 
 /**

@@ -1,0 +1,43 @@
+name: Build and Push Dev Frontend
+
+on:
+  push:
+    branches:
+      - int
+    paths:
+      - 'frontend/**'
+
+env:
+  REGISTRY: art.t3.daimlertruck.com:443
+  IMAGE_NAME: osprey-docker-local/osprey-int-frontend
+
+jobs:
+  build-and-push:
+    runs-on: [self-hosted, Linux, X64, large]
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}
+      cancel-in-progress: false
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Log in to Artifactory
+        run: |
+          echo "${{ secrets.JF_TOKEN }}" | docker login "$REGISTRY" \
+            -u "${{ secrets.JF_USER }}" \
+            --password-stdin
+
+      - name: Build Image
+        run: |
+          docker build \
+            -t $REGISTRY/$IMAGE_NAME:latest \
+            ./frontend
+
+      - name: Push Image
+        run: |
+          docker push $REGISTRY/$IMAGE_NAME:latest
+
+      - name: Logout
+        if: always()
+        run: docker logout $REGISTRY

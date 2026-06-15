@@ -1,5 +1,7 @@
 import { MasterCftModel } from '../models/MasterCftModel.js';
 import { query } from '../config/database.js';
+import { d2sApiEnabled, uploadPreviewToD2s } from './D2sApiService.js';
+import { formatValidFromForD2s } from './d2s/D2sSubmissionMapper.js';
 
 const SEGMENT_CODE_MAP = {
   1: 'RC-01',
@@ -122,16 +124,49 @@ function normalizeMasterCftRow(row) {
   return next;
 }
 
-async function syncToD2S(cftData) {
-  await new Promise(resolve => setTimeout(resolve, 1000));
-  const success = Math.random() > 0.1;
-  if (!success) {
-    throw new Error('D2S connection timeout - please retry');
+async function syncToD2S(cftNumber, { requestedBy } = {}) {
+  if (!d2sApiEnabled()) {
+    const err = new Error('D2S API is not configured');
+    err.skipped = true;
+    throw err;
+  }
+  const previewData = await MasterCftService.getD2sPreviewData(cftNumber);
+  return uploadPreviewToD2s(previewData, { requestedBy });
+}
+
+/** Only explicit sync flows may transition status to success after confirmed D2S response. */
+async function runExplicitD2sSync(cftNumber, syncFn) {
+  await MasterCftModel.updateD2sStatus(cftNumber, 'syncing');
+  try {
+    const result = await syncFn();
+    await MasterCftModel.updateD2sStatus(cftNumber, 'success', null);
+    return result;
+  } catch (err) {
+    await MasterCftModel.updateD2sStatus(cftNumber, 'failed', err.message);
+    throw err;
+  }
+}
+
+/** @internal Exported for unit tests */
+export function resolveD2sSyncStatusOnSave({ hasNewColumns, d2sEnabled, savedStatus }) {
+  if (!hasNewColumns) {
+    return {
+      d2s_sync_status: 'skipped',
+      d2s_error_message: 'D2S columns not available',
+      persistSkipped: false,
+    };
+  }
+  if (!d2sEnabled) {
+    return {
+      d2s_sync_status: 'skipped',
+      d2s_error_message: 'D2S API disabled',
+      persistSkipped: true,
+    };
   }
   return {
-    success: true,
-    d2s_reference: `D2S-${Date.now()}`,
-    synced_at: new Date().toISOString()
+    d2s_sync_status: savedStatus || 'pending',
+    d2s_error_message: null,
+    persistSkipped: false,
   };
 }
 
@@ -209,7 +244,7 @@ export class MasterCftService {
     }
 
     const validFromDate = cftRecord.valid_from_date || cftRecord.created_at;
-    const formattedDate = new Date(validFromDate).toISOString().split('T')[0].replace(/-/g, '.');
+    const formattedDate = formatValidFromForD2s(validFromDate);
 
     const bomData = [];
     for (const part of parts) {
@@ -250,27 +285,16 @@ export class MasterCftService {
     };
   }
 
-  static async syncToD2sApi(cftNumber) {
+  static async syncToD2sApi(cftNumber, options = {}) {
     const previewData = await this.getD2sPreviewData(cftNumber);
-
-    await new Promise(resolve => setTimeout(resolve, 1500));
-    const success = Math.random() > 0.05;
-
-    if (!success) {
-      throw new Error('D2S API connection timeout - please retry');
-    }
-
-    const d2sReference = `D2S-${Date.now()}`;
-    await MasterCftModel.updateD2sStatus(cftNumber, 'success', null);
-
+    const result = await runExplicitD2sSync(cftNumber, () => uploadPreviewToD2s(previewData, options));
     return {
       success: true,
-      d2s_reference: d2sReference,
-      synced_at: new Date().toISOString(),
-      records_synced: {
-        bom: previewData.bom_data.length,
-        material_master: previewData.material_master_data.length
-      }
+      partial: result.partial === true,
+      warnings: result.warnings ?? [],
+      d2s_reference: result.d2s_reference,
+      synced_at: result.synced_at,
+      records_synced: result.records_synced,
     };
   }
 
@@ -483,24 +507,20 @@ export class MasterCftService {
 
   static async create(data) {
     const hasNewColumns = await MasterCftModel.checkColumnsExist();
-    let savedRecord = await MasterCftModel.create(data, hasNewColumns);
+    const savedRecord = await MasterCftModel.create(data, hasNewColumns);
+    const resolved = resolveD2sSyncStatusOnSave({
+      hasNewColumns,
+      d2sEnabled: d2sApiEnabled(),
+      savedStatus: savedRecord.d2s_sync_status,
+    });
 
-    if (hasNewColumns) {
-      try {
-        const d2sResult = await syncToD2S(savedRecord);
-        await MasterCftModel.updateD2sStatus(data.cft_number, 'success', null);
-        savedRecord.d2s_sync_status = 'success';
-        savedRecord.d2s_synced_at = new Date().toISOString();
-        savedRecord.d2s_reference = d2sResult.d2s_reference;
-      } catch (d2sError) {
-        await MasterCftModel.updateD2sStatus(data.cft_number, 'failed', d2sError.message);
-        savedRecord.d2s_sync_status = 'failed';
-        savedRecord.d2s_error_message = d2sError.message;
-      }
-    } else {
-      savedRecord.d2s_sync_status = 'success';
-      savedRecord.d2s_synced_at = new Date().toISOString();
-      savedRecord.d2s_reference = `D2S-${Date.now()}`;
+    if (resolved.persistSkipped) {
+      await MasterCftModel.updateD2sStatus(data.cft_number, 'skipped', resolved.d2s_error_message);
+    }
+
+    savedRecord.d2s_sync_status = resolved.d2s_sync_status;
+    if (resolved.d2s_error_message) {
+      savedRecord.d2s_error_message = resolved.d2s_error_message;
     }
 
     return normalizeMasterCftRow(savedRecord);
@@ -515,32 +535,36 @@ export class MasterCftService {
     const hasNewColumns = await MasterCftModel.checkColumnsExist();
 
     if (hasNewColumns) {
-      await MasterCftModel.updateD2sStatus(cftNumber, 'syncing');
+      if (!d2sApiEnabled()) {
+        await MasterCftModel.updateD2sStatus(cftNumber, 'skipped', 'D2S API disabled');
+        return {
+          success: false,
+          d2s_sync_status: 'skipped',
+          error: 'D2S API is not configured',
+        };
+      }
 
       try {
-        const d2sResult = await syncToD2S(existing);
-        await MasterCftModel.updateD2sStatus(cftNumber, 'success', null);
+        const d2sResult = await runExplicitD2sSync(cftNumber, () => syncToD2S(cftNumber));
         return {
           success: true,
           d2s_sync_status: 'success',
-          d2s_reference: d2sResult.d2s_reference
+          d2s_reference: d2sResult.d2s_reference,
         };
       } catch (d2sError) {
-        await MasterCftModel.updateD2sStatus(cftNumber, 'failed', d2sError.message);
         return {
           success: false,
           d2s_sync_status: 'failed',
-          error: d2sError.message
+          error: d2sError.message,
         };
       }
-    } else {
-      const d2sResult = await syncToD2S(existing);
-      return {
-        success: true,
-        d2s_sync_status: 'success',
-        d2s_reference: d2sResult.d2s_reference
-      };
     }
+
+    return {
+      success: false,
+      d2s_sync_status: 'skipped',
+      error: 'D2S columns not available',
+    };
   }
 }
 

@@ -15,6 +15,11 @@ import MigrationRunService from '../services/dataManagement/MigrationRunService.
 import LegacySourceService from '../services/dataManagement/LegacySourceService.js';
 import LegacyImportService from '../services/dataManagement/legacyImport/index.js';
 import AuditService from '../services/dataManagement/AuditService.js';
+import { parseDataManagementRowQuery } from '../utils/queryParams.js';
+import {
+  getD2sKpiIngestStatus,
+  ingestLatestKpiBlob,
+} from '../services/d2s/D2sKpiBlobIngestService.js';
 
 function parseFilters(raw) {
   if (!raw) return [];
@@ -86,11 +91,7 @@ export class DataManagementController {
   static async listRows(req, res, next) {
     try {
       const data = await TableReadService.readRows(req.params.tableName, {
-        page: req.query.page,
-        pageSize: req.query.pageSize,
-        sortColumn: req.query.sortColumn,
-        sortDir: req.query.sortDir,
-        search: req.query.search,
+        ...parseDataManagementRowQuery(req.query),
         filters: parseFilters(req.query.filters),
       });
       res.json(data);
@@ -111,9 +112,7 @@ export class DataManagementController {
       await TableReadService.streamRowsForExport(
         tableName,
         {
-          sortColumn: req.query.sortColumn,
-          sortDir: req.query.sortDir,
-          search: req.query.search,
+          ...parseDataManagementRowQuery(req.query),
           filters: parseFilters(req.query.filters),
         },
         async (chunk) => {
@@ -405,6 +404,28 @@ export class DataManagementController {
       if (!out) return res.status(404).json({ error: 'Run not found or not cancellable' });
       res.json({ runId: Number(req.params.id), cancel_requested: true });
     } catch (err) {
+      next(err);
+    }
+  }
+
+  // ---------- D2S KPI blob ingest (dashboard file sharing) ----------
+  static async getD2sKpiIngestStatus(req, res, next) {
+    try {
+      res.json(await getD2sKpiIngestStatus());
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async ingestD2sKpiBlob(req, res, next) {
+    try {
+      const force = Boolean(req.body?.force);
+      const result = await ingestLatestKpiBlob({ force });
+      res.json(result);
+    } catch (err) {
+      if (err.statusCode === 503 || err.statusCode === 404) {
+        return res.status(err.statusCode).json({ error: err.message });
+      }
       next(err);
     }
   }

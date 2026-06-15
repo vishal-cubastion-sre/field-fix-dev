@@ -144,16 +144,26 @@ const apiMappings = [
   { method: 'GET', path: '/api/dashboard/recent-remarks', moduleKey: 'CREATE_NEW_FIELD_FIX', requiredAccess: 'READ' },
   { method: 'GET', path: '/api/dashboard/vin-trend', moduleKey: 'CREATE_NEW_FIELD_FIX', requiredAccess: 'READ' },
   { method: 'GET', path: '/api/dashboard/campaign-progress', moduleKey: 'CREATE_NEW_FIELD_FIX', requiredAccess: 'READ' },
+  { method: 'GET', path: '/api/dashboard/parts-overview', moduleKey: 'CREATE_NEW_FIELD_FIX', requiredAccess: 'READ' },
+  { method: 'GET', path: '/api/dashboard/budget-overview', moduleKey: 'CREATE_NEW_FIELD_FIX', requiredAccess: 'READ' },
+  { method: 'GET', path: '/api/dashboard/preparation-status', moduleKey: 'CREATE_NEW_FIELD_FIX', requiredAccess: 'READ' },
+  { method: 'GET', path: '/api/dashboard/d2s-kpi/status', moduleKey: 'CREATE_NEW_FIELD_FIX', requiredAccess: 'READ' },
+  { method: 'POST', path: '/api/dashboard/d2s-kpi/ingest', moduleKey: 'CREATE_NEW_FIELD_FIX', requiredAccess: 'FULL' },
 
   // ========== Field Fix screens APIs (Create, List, Detail, Approval, RC, CSHQ, etc.) ==========
   // Field Fixes - CRUD, list, approval workflow, region releases, documents
   { method: 'GET', path: '/api/field-fixes/exists', moduleKey: 'CREATE_NEW_FIELD_FIX', requiredAccess: 'READ' },
   { method: 'GET', path: '/api/field-fixes/paged', moduleKey: 'FIELD_FIX_LIMITED_TO_RC', requiredAccess: 'READ' },
+  { method: 'GET', path: '/api/field-fixes/widget-summary', moduleKey: 'FIELD_FIX_LIMITED_TO_RC', requiredAccess: 'READ' },
+  { method: 'GET', path: '/api/field-fixes/widget-summary', moduleKey: 'CREATE_NEW_FIELD_FIX', requiredAccess: 'READ' },
   { method: 'GET', path: '/api/field-fixes/tab-counts', moduleKey: 'FIELD_FIX_LIMITED_TO_RC', requiredAccess: 'READ' },
   { method: 'GET', path: '/api/field-fixes/export', moduleKey: 'FIELD_FIX_LIMITED_TO_RC', requiredAccess: 'READ' },
   { method: 'GET', path: '/api/field-fixes', moduleKey: 'CREATE_NEW_FIELD_FIX', requiredAccess: 'READ' },
   { method: 'GET', path: '/api/field-fixes/:id', moduleKey: 'CREATE_NEW_FIELD_FIX', requiredAccess: 'READ' },
   { method: 'GET', path: '/api/field-fixes/:id/approval-history', moduleKey: 'PENDING_FOR_APPROVAL', requiredAccess: 'READ' },
+  { method: 'GET', path: '/api/field-fixes/:id/versions', moduleKey: 'CREATE_NEW_FIELD_FIX', requiredAccess: 'READ' },
+  { method: 'GET', path: '/api/field-fixes/:id/versions/:versionLabel', moduleKey: 'CREATE_NEW_FIELD_FIX', requiredAccess: 'READ' },
+  { method: 'GET', path: '/api/field-fixes/:id/versions/:versionLabel/diff', moduleKey: 'CREATE_NEW_FIELD_FIX', requiredAccess: 'READ' },
   { method: 'GET', path: '/api/field-fixes/:id/region-releases', moduleKey: 'RELEASED_FIELD_FIX', requiredAccess: 'READ' },
   { method: 'GET', path: '/api/field-fixes/:id/gd-recipients', moduleKey: 'CREATE_NEW_FIELD_FIX', requiredAccess: 'READ' },
   { method: 'GET', path: '/api/field-fixes/:id/vins/export', moduleKey: 'CREATE_NEW_FIELD_FIX', requiredAccess: 'READ' },
@@ -175,8 +185,11 @@ const apiMappings = [
   { method: 'GET', path: '/api/field-fixes/:id/documents/:type/download', moduleKey: 'CREATE_NEW_FIELD_FIX', requiredAccess: 'READ' },
   { method: 'POST', path: '/api/field-fixes/:id/documents/upload', moduleKey: 'CREATE_NEW_FIELD_FIX', requiredAccess: 'FULL' },
   { method: 'POST', path: '/api/field-fixes', moduleKey: 'CREATE_NEW_FIELD_FIX', requiredAccess: 'FULL' },
+  { method: 'GET', path: '/api/field-fixes/falcon/config', moduleKey: 'CREATE_NEW_FIELD_FIX', requiredAccess: 'READ' },
   { method: 'POST', path: '/api/field-fixes/falcon/preview', moduleKey: 'CREATE_NEW_FIELD_FIX', requiredAccess: 'READ' },
+  { method: 'POST', path: '/api/field-fixes/falcon/validate-vins', moduleKey: 'CREATE_NEW_FIELD_FIX', requiredAccess: 'FULL' },
   { method: 'POST', path: '/api/field-fixes/falcon/sync', moduleKey: 'CREATE_NEW_FIELD_FIX', requiredAccess: 'FULL' },
+  { method: 'POST', path: '/api/field-fixes/:id/falcon/sync', moduleKey: 'CREATE_NEW_FIELD_FIX', requiredAccess: 'FULL' },
   { method: 'PUT', path: '/api/field-fixes/:id', moduleKey: 'CREATE_NEW_FIELD_FIX', requiredAccess: 'FULL' },
   { method: 'POST', path: '/api/field-fixes/:id/approve', moduleKey: 'PENDING_FOR_APPROVAL', requiredAccess: 'FULL' },
   { method: 'POST', path: '/api/field-fixes/:id/return', moduleKey: 'PENDING_FOR_APPROVAL', requiredAccess: 'FULL' },
@@ -184,11 +197,30 @@ const apiMappings = [
   { method: 'POST', path: '/api/field-fixes/:id/remind', moduleKey: 'CREATE_NEW_FIELD_FIX', requiredAccess: 'READ' },
   { method: 'POST', path: '/api/field-fixes/:id/cshq-return-to-qm-creator', moduleKey: 'NEW_FIELD_FIX_FROM_CSHQ', requiredAccess: 'FULL' },
   { method: 'POST', path: '/api/field-fixes/:id/region-releases', moduleKey: 'RELEASED_FIELD_FIX', requiredAccess: 'FULL' },
+  {
+    method: 'GET',
+    path: '/api/field-fixes/:id/regions/:regionId/documents/rc-share-picklist',
+    moduleKey: 'RELEASED_FIELD_FIX',
+    requiredAccess: 'READ',
+  },
+  {
+    method: 'POST',
+    path: '/api/field-fixes/:id/regions/:regionId/share-to-rc',
+    moduleKey: 'RELEASED_FIELD_FIX',
+    requiredAccess: 'FULL',
+  },
+  {
+    method: 'GET',
+    path: '/api/field-fixes/:id/documents/gd-cascade-picklist',
+    moduleKey: 'FIELD_FIX_LIMITED_TO_RC',
+    requiredAccess: 'READ',
+  },
   { method: 'POST', path: '/api/field-fixes/:id/vins/upload', moduleKey: 'CREATE_NEW_FIELD_FIX', requiredAccess: 'FULL' },
   { method: 'DELETE', path: '/api/field-fixes/:id', moduleKey: 'CREATE_NEW_FIELD_FIX', requiredAccess: 'FULL' },
 
   // Parts (field fix procedures/parts - used by Create Field Fix and Detail)
   { method: 'GET', path: '/api/parts/field-fix/:fieldFixId', moduleKey: 'CREATE_NEW_FIELD_FIX', requiredAccess: 'READ' },
+  { method: 'PUT', path: '/api/parts/field-fix/:fieldFixId', moduleKey: 'CREATE_NEW_FIELD_FIX', requiredAccess: 'FULL' },
   { method: 'POST', path: '/api/parts', moduleKey: 'CREATE_NEW_FIELD_FIX', requiredAccess: 'FULL' },
   { method: 'POST', path: '/api/parts/bulk', moduleKey: 'CREATE_NEW_FIELD_FIX', requiredAccess: 'FULL' },
   { method: 'PUT', path: '/api/parts/:id', moduleKey: 'CREATE_NEW_FIELD_FIX', requiredAccess: 'FULL' },
@@ -257,6 +289,9 @@ const apiMappings = [
   { method: 'GET', path: '/api/data-management/legacy-import/runs/:id', moduleKey: 'DATA_MIGRATION', requiredAccess: 'READ' },
   { method: 'POST', path: '/api/data-management/legacy-import/runs/:id/cancel', moduleKey: 'DATA_MIGRATION', requiredAccess: 'FULL' },
 
+  { method: 'GET', path: '/api/data-management/d2s-kpi/status', moduleKey: 'DATA_MIGRATION', requiredAccess: 'READ' },
+  { method: 'POST', path: '/api/data-management/d2s-kpi/ingest', moduleKey: 'DATA_MIGRATION', requiredAccess: 'FULL' },
+
   // Universal Search APIs
   { method: 'GET', path: '/api/search/quick', moduleKey: 'UNIVERSAL_SEARCH', requiredAccess: 'READ' },
   { method: 'GET', path: '/api/search/field-fixes', moduleKey: 'UNIVERSAL_SEARCH', requiredAccess: 'READ' },
@@ -272,6 +307,39 @@ const apiMappings = [
 
   // Documents (templates - used by Field Fix documents)
   { method: 'GET', path: '/api/documents/templates/:templateName', moduleKey: 'CREATE_NEW_FIELD_FIX', requiredAccess: 'READ' },
+
+  // Document generation rebuild — generated docs, history, scopes
+  { method: 'POST', path: '/api/field-fixes/:id/documents/generate', moduleKey: 'CREATE_NEW_FIELD_FIX', requiredAccess: 'FULL' },
+  { method: 'GET', path: '/api/field-fixes/:id/documents/scopes', moduleKey: 'CREATE_NEW_FIELD_FIX', requiredAccess: 'READ' },
+  { method: 'GET', path: '/api/field-fixes/:id/documents/by-id/:docId/preview', moduleKey: 'CREATE_NEW_FIELD_FIX', requiredAccess: 'READ' },
+  { method: 'GET', path: '/api/field-fixes/:id/documents/by-id/:docId/history', moduleKey: 'CREATE_NEW_FIELD_FIX', requiredAccess: 'READ' },
+
+  // Template Master admin
+  { method: 'GET', path: '/api/templates', moduleKey: 'MANAGE_MASTERS', requiredAccess: 'READ' },
+  { method: 'GET', path: '/api/templates/:id', moduleKey: 'MANAGE_MASTERS', requiredAccess: 'READ' },
+  { method: 'GET', path: '/api/templates/:id/download', moduleKey: 'MANAGE_MASTERS', requiredAccess: 'READ' },
+  { method: 'POST', path: '/api/templates', moduleKey: 'MANAGE_MASTERS', requiredAccess: 'FULL' },
+  { method: 'PUT', path: '/api/templates/:id', moduleKey: 'MANAGE_MASTERS', requiredAccess: 'FULL' },
+  { method: 'DELETE', path: '/api/templates/:id', moduleKey: 'MANAGE_MASTERS', requiredAccess: 'FULL' },
+
+  // Signatures (per-user profile + per-FF listing)
+  { method: 'GET', path: '/api/me/signature', moduleKey: 'USER_MANAGEMENT', requiredAccess: 'READ' },
+  { method: 'GET', path: '/api/me/signature/image', moduleKey: 'USER_MANAGEMENT', requiredAccess: 'READ' },
+  { method: 'PUT', path: '/api/me/signature', moduleKey: 'USER_MANAGEMENT', requiredAccess: 'READ' },
+  { method: 'DELETE', path: '/api/me/signature', moduleKey: 'USER_MANAGEMENT', requiredAccess: 'READ' },
+  { method: 'GET', path: '/api/field-fixes/:id/signatures', moduleKey: 'CREATE_NEW_FIELD_FIX', requiredAccess: 'READ' },
+
+  // Notification recipient master
+  { method: 'GET', path: '/api/notification-recipients', moduleKey: 'MANAGE_MASTERS', requiredAccess: 'READ' },
+  { method: 'POST', path: '/api/notification-recipients', moduleKey: 'MANAGE_MASTERS', requiredAccess: 'FULL' },
+  { method: 'PUT', path: '/api/notification-recipients/:id', moduleKey: 'MANAGE_MASTERS', requiredAccess: 'FULL' },
+  { method: 'DELETE', path: '/api/notification-recipients/:id', moduleKey: 'MANAGE_MASTERS', requiredAccess: 'FULL' },
+
+  // WSC bucket master
+  { method: 'GET', path: '/api/wsc-buckets', moduleKey: 'MANAGE_MASTERS', requiredAccess: 'READ' },
+  { method: 'GET', path: '/api/wsc-buckets/:id/countries', moduleKey: 'MANAGE_MASTERS', requiredAccess: 'READ' },
+  { method: 'PUT', path: '/api/wsc-buckets/:id', moduleKey: 'MANAGE_MASTERS', requiredAccess: 'FULL' },
+  { method: 'PATCH', path: '/api/wsc-buckets/countries/:countryId', moduleKey: 'MANAGE_MASTERS', requiredAccess: 'FULL' },
 
   // Campaign Notification APIs
   { method: 'POST', path: '/api/campaign-notifications', moduleKey: 'NOTIFICATION_CREATE', requiredAccess: 'FULL' },

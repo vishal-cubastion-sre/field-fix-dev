@@ -2,7 +2,22 @@ import { useState, useEffect, useMemo, useCallback, Fragment, type ReactNode } f
 import { useNavigate } from "react-router-dom";
 import { FieldFix } from "../../App";
 import { api } from "../../../lib/api";
-import type { FieldFixPart, ApprovalHistoryEntry, Region, RegionReleaseEntry, FieldFixDocument } from "../../../lib/api";
+import type {
+  FieldFixPart,
+  ApprovalHistoryEntry,
+  Region,
+  Country,
+  RegionReleaseEntry,
+  FieldFixDocument,
+  DocumentSharePickItem,
+} from "../../../lib/api";
+import {
+  deriveValidRegions,
+  resolveRegionIdFromVinRow,
+} from "../../utils/csRegionSegregation";
+import { useFieldFixApprovalHistory } from "../../../hooks/useFieldFixApprovalHistory";
+import { resolveCsDocumentRegionId } from "../../../utils/csDocumentRegion";
+import DocumentsTabV2 from "../field-fix/DocumentsTabV2";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Badge } from "../ui/badge";
@@ -51,12 +66,14 @@ import { toast } from "sonner";
 import {
   DocumentPreview,
   StandardVinTable,
+  PaginatedStandardVinTable,
   normalizeToStandardVinRow,
   FieldFixPartsPanel,
   FieldFixVehicleDetailPanel,
   CsPipelineMilestoneTimeline,
   FieldFixRegionDocumentCascade,
   FieldFixAdditionalDocumentsPanel,
+  ReleaseDocumentsPickDialog,
 } from "../field-fix";
 import type { WorkProcedure } from "../field-fix";
 import { groupPartsIntoKitGroups } from "../field-fix/groupPartsIntoKitGroups";
@@ -64,7 +81,9 @@ import { FieldFixOverviewSection } from "../field-fix/FieldFixOverviewSection";
 import { mapApiProceduresToWork } from "../field-fix/mapApiProcedures";
 import { buildVersionTimeline } from "../field-fix/buildVersionTimeline";
 import { VersionHistoryDialog } from "../VersionHistoryDialog";
+import { FieldFixVersionViewerDialog } from "../field-fix/FieldFixVersionViewerDialog";
 import { cn } from "../ui/utils";
+import { SignatureCaptureDialog, type SignatureSubmission } from "../signatures/SignatureCaptureDialog";
 import "../../../modules/user-management/styles/Common.css";
 import "../CreateFieldFix.css";
 
@@ -89,134 +108,26 @@ function splitChipValues(raw: string | undefined | null): string[] {
     .filter(Boolean);
 }
 
-/** Legacy SC/RC/FC slot order (pre-BRD alignment). */
-const WSC_SLOT_REGION_CODES = ["AME", "APAC", "DOM", "EU", "MEA", "RIZON"] as const;
-
-/** BRD §1.6 bucket code → CS `regions.code` for document routing chips (approximate). */
-function brdWscBucketToRegionCode(bucket: string): string | null {
-  const m: Record<string, string> = {
-    C10: "AME",
-    C11: "APAC",
-    C12: "APAC",
-    C13: "APAC",
-    C14: "EU",
-    C00: "APAC",
-  };
-  return m[bucket] ?? null;
-}
-
-function regionsFromCampaignWscTokens(wscTokens: string[], allRegions: Region[]): Region[] {
-  const byId = new Map<string, Region>();
-  for (const piece of wscTokens) {
-    const raw = String(piece).trim();
-    const brd = /^(C1[0-4]|C00)(\d{3})$/i.exec(raw);
-    if (brd) {
-      const bucket = brd[1].toUpperCase();
-      const rc = brdWscBucketToRegionCode(bucket);
-      if (rc) {
-        const r = allRegions.find((x) => String(x.code ?? "").trim() === rc);
-        if (r) byId.set(r.id, r);
-      }
-    }
-    const m = /^[ASCFORM]{2}(\d{3})$/i.exec(raw);
-    if (m) {
-      const idx = parseInt(m[1], 10);
-      if (idx >= 0 && idx < WSC_SLOT_REGION_CODES.length) {
-        const code = WSC_SLOT_REGION_CODES[idx];
-        const r = allRegions.find((x) => String(x.code ?? "").trim() === code);
-        if (r) byId.set(r.id, r);
-      }
-    }
-  }
-  return [...byId.values()];
-}
-
-function regionIdFromVinApiRow(row: Record<string, unknown>): string | null {
-  const rid =
-    row.effective_region_id ?? row.vin_region_id ?? row.country_region_id ?? row.effectiveRegionId;
-  if (rid == null || String(rid).trim() === "") return null;
-  return String(rid);
-}
-
-
 type CsDocViewerState =
   | null
-  | { kind: "system"; docType: "cover_letter" | "work_order" }
-  | { kind: "vin_list" }
+  | { kind: "system"; docType: "cover_letter" | "work_order"; regionId?: string }
+  | { kind: "vin_list"; regionId?: string }
   | { kind: "uploaded"; doc: FieldFixDocument };
-
-function DocumentThumbnailMock({ variant }: { variant: "letter" | "form" | "sheet" }) {
-  return (
-    <div className="absolute inset-0 flex items-center justify-center p-2 sm:p-3 bg-gradient-to-b from-slate-100/90 to-white">
-      <div
-        className={cn(
-          "w-[88%] max-w-[132px] rounded border border-slate-200/80 bg-white shadow-sm overflow-hidden flex flex-col",
-          variant === "sheet" ? "aspect-[3/4]" : "aspect-[4/5]",
-        )}
-      >
-        {variant === "letter" && (
-          <>
-            <div className="h-2 bg-[#D80C0C]/85 shrink-0" />
-            <div className="p-2 space-y-1.5 flex-1 min-h-0">
-              <div className="h-1.5 w-3/4 rounded bg-slate-200" />
-              <div className="h-1 w-full rounded bg-slate-100" />
-              <div className="h-1 w-full rounded bg-slate-100" />
-              <div className="h-1 w-5/6 rounded bg-slate-100" />
-            </div>
-          </>
-        )}
-        {variant === "form" && (
-          <div className="p-2 space-y-1 flex-1 min-h-0 overflow-hidden">
-            <div className="h-2 w-1/2 rounded bg-slate-200 shrink-0" />
-            {[1, 2, 3, 4, 5].map((i) => (
-              <div key={i} className="flex gap-1">
-                <div className="h-1.5 flex-1 rounded bg-slate-100" />
-                <div className="h-1.5 w-8 rounded bg-slate-200/80 shrink-0" />
-              </div>
-            ))}
-          </div>
-        )}
-        {variant === "sheet" && (
-          <div className="p-1.5 grid grid-cols-3 gap-0.5 flex-1 min-h-0 content-start">
-            {Array.from({ length: 12 }).map((_, i) => (
-              <div key={i} className="h-2 rounded-sm bg-slate-100 border border-slate-200/60" />
-            ))}
-          </div>
-        )}
-        <p className="text-[8px] text-center text-slate-400 py-0.5 font-medium tracking-wide border-t border-slate-100 bg-slate-50/80 shrink-0">
-          Preview
-        </p>
-      </div>
-    </div>
-  );
-}
 
 function CompactDocumentCard({
   fileName,
-  thumbnailVariant,
   onView,
   onDownload,
   downloadDisabled,
 }: {
   fileName: string;
-  thumbnailVariant: "letter" | "form" | "sheet";
   onView: () => void;
   onDownload: () => void;
   downloadDisabled?: boolean;
 }) {
   return (
-    <div className="rounded-lg border border-slate-200 bg-white overflow-hidden shadow-sm flex flex-col">
-      <button
-        type="button"
-        onClick={onView}
-        className="relative h-[104px] w-full text-left outline-none focus-visible:ring-2 focus-visible:ring-[#D80C0C]/25 focus-visible:ring-inset"
-      >
-        <DocumentThumbnailMock variant={thumbnailVariant} />
-      </button>
-      <div
-        className="flex items-center gap-2 px-2.5 py-2 bg-slate-50 border-t border-slate-200"
-        onClick={(e) => e.stopPropagation()}
-      >
+    <div className="rounded-lg border border-slate-200 bg-white overflow-hidden shadow-sm">
+      <div className="flex items-center gap-2 px-2.5 py-2.5">
         <FileText className="h-4 w-4 text-slate-500 shrink-0" aria-hidden />
         <span className="text-xs font-medium text-slate-800 truncate flex-1 min-w-0" title={fileName}>
           {fileName}
@@ -228,10 +139,7 @@ function CompactDocumentCard({
             size="icon"
             className="h-7 w-7 border-slate-200 text-slate-600"
             disabled={downloadDisabled}
-            onClick={(e) => {
-              e.stopPropagation();
-              onDownload();
-            }}
+            onClick={onDownload}
             aria-label={`Download ${fileName}`}
           >
             <FileDown className="h-3.5 w-3.5" />
@@ -241,10 +149,7 @@ function CompactDocumentCard({
             variant="outline"
             size="icon"
             className="h-7 w-7 border-red-200 text-[#D80C0C] hover:bg-red-50"
-            onClick={(e) => {
-              e.stopPropagation();
-              onView();
-            }}
+            onClick={onView}
             aria-label={`View ${fileName}`}
           >
             <Eye className="h-3.5 w-3.5" />
@@ -305,20 +210,6 @@ function ReviewStatCard({
             {icon}
           </div>
         ) : null}
-      </div>
-    </div>
-  );
-}
-
-function ReviewMiniDocCard({ fileName }: { fileName: string }) {
-  return (
-    <div className="inline-flex items-center gap-3 rounded-xl border border-[#E6EAF0] bg-white px-3 py-2 shadow-[0_1px_2px_rgba(16,24,40,0.05)]">
-      <div className="flex h-11 w-14 items-center justify-center rounded-md border border-[#EAECF0] bg-[#F8FAFC]">
-        <FileText className="h-4 w-4 text-[#667085]" />
-      </div>
-      <div className="min-w-0">
-        <p className="truncate text-xs font-medium text-[#344054]">{fileName}</p>
-        <p className="mt-0.5 text-[11px] text-[#667085]">Generated document</p>
       </div>
     </div>
   );
@@ -397,16 +288,19 @@ export function CSApproverFieldFixDetail({ fieldFix, onBack, onRefresh }: CSAppr
   const [wizardStep, setWizardStep] = useState(1);
   const [csDocViewer, setCsDocViewer] = useState<CsDocViewerState>(null);
   const [showVersionHistory, setShowVersionHistory] = useState(false);
+  const [viewingVersion, setViewingVersion] = useState<string | null>(null);
   const [parts, setParts] = useState<FieldFixPart[]>([]);
   const [partsLoading, setPartsLoading] = useState(false);
-  const [approvalHistory, setApprovalHistory] = useState<ApprovalHistoryEntry[]>([]);
+  const { approvalHistory, fetchApprovalHistory } = useFieldFixApprovalHistory(fieldFix?.id);
   const [actionLoading, setActionLoading] = useState(false);
   const [showHoldModal, setShowHoldModal] = useState(false);
   const [holdRemarks, setHoldRemarks] = useState("");
   const [regions, setRegions] = useState<Region[]>([]);
+  const [countries, setCountries] = useState<Country[]>([]);
   const [regionsLoading, setRegionsLoading] = useState(false);
   const [regionReleases, setRegionReleases] = useState<RegionReleaseEntry[]>([]);
   const [documentReadyRegions, setDocumentReadyRegions] = useState<Set<string>>(new Set());
+  const [releasedToApproverRegions, setReleasedToApproverRegions] = useState<Set<string>>(new Set());
   const [releasedToRoRegions, setReleasedToRoRegions] = useState<Set<string>>(new Set());
   const [showCreateUploadModal, setShowCreateUploadModal] = useState(false);
   const [selectedRegionForDocs, setSelectedRegionForDocs] = useState<Region | null>(null);
@@ -421,6 +315,7 @@ export function CSApproverFieldFixDetail({ fieldFix, onBack, onRefresh }: CSAppr
   const [vinAccordionOpen, setVinAccordionOpen] = useState(true);
   const [vinPage, setVinPage] = useState(1);
   const vinPageSize = 10;
+  const [regionVinPages, setRegionVinPages] = useState<Record<string, number>>({});
   const [step3RegionAccordionId, setStep3RegionAccordionId] = useState<string | null>(null);
   const [step4OpenRegionId, setStep4OpenRegionId] = useState<string | null>(null);
   const [showReturnModal, setShowReturnModal] = useState(false);
@@ -430,12 +325,19 @@ export function CSApproverFieldFixDetail({ fieldFix, onBack, onRefresh }: CSAppr
   const [qmCreatorReturnRemarks, setQmCreatorReturnRemarks] = useState("");
   const [showArchiveDialog, setShowArchiveDialog] = useState(false);
   const [archiveLoading, setArchiveLoading] = useState(false);
+  const [showCsSignatureDialog, setShowCsSignatureDialog] = useState(false);
+  const [csApproving, setCsApproving] = useState(false);
   const [falconBusy, setFalconBusy] = useState(false);
   const [showKitPartsPreview, setShowKitPartsPreview] = useState(false);
   const [kitPartsPreviewSearch, setKitPartsPreviewSearch] = useState("");
   const [kitPartsPreviewPage, setKitPartsPreviewPage] = useState(1);
   const [expandedKitPreviewIds, setExpandedKitPreviewIds] = useState<Set<string>>(new Set());
   const kitPartsPreviewPageSize = 10;
+  const [showReleaseRcModal, setShowReleaseRcModal] = useState(false);
+  const [releaseRcRegion, setReleaseRcRegion] = useState<Region | null>(null);
+  const [releaseRcPickLoading, setReleaseRcPickLoading] = useState(false);
+  const [releaseRcPickItems, setReleaseRcPickItems] = useState<DocumentSharePickItem[]>([]);
+  const [releaseRcDefaultIds, setReleaseRcDefaultIds] = useState<string[]>([]);
 
   const wscCodesList = useMemo(() => {
     return fieldFix.wscCode
@@ -443,66 +345,45 @@ export function CSApproverFieldFixDetail({ fieldFix, onBack, onRefresh }: CSAppr
       : [];
   }, [fieldFix.wscCode]);
 
-  const validRegions = useMemo(() => {
-    const affected = fieldFix.vinAffectedRegionIds;
-    const fromRows = new Set<string>();
-    const rawVin = Array.isArray(fieldFix.vinRows) ? fieldFix.vinRows : [];
-    for (const row of rawVin) {
-      const id = regionIdFromVinApiRow(row as Record<string, unknown>);
-      if (id) fromRows.add(id);
-    }
-    const merged = new Set<string>();
-    if (Array.isArray(affected)) affected.forEach((id) => merged.add(String(id)));
-    fromRows.forEach((id) => merged.add(id));
-    if (merged.size > 0) {
-      return regions.filter((r) => merged.has(r.id));
-    }
-
-    const wscTokens = wscCodesList
-      .flatMap((w) => w.split(/[,\s;]+/))
-      .map((t) => t.trim())
-      .filter(Boolean);
-    const fromSlots = regionsFromCampaignWscTokens(wscTokens, regions);
-    if (fromSlots.length > 0) return fromSlots;
-
-    if (wscCodesList.length === 0) return regions;
-    const filtered = regions.filter((r) => {
-      if (!r.code) return false;
-      const rc = r.code.trim();
-      return wscTokens.some((token) => {
-        const t = token.trim();
-        if (t.length < 2) return false;
-        const rest = t.substring(1);
-        return t.includes(rc) || rest.startsWith(rc);
-      });
-    });
-    return filtered;
-  }, [regions, wscCodesList, fieldFix.vinAffectedRegionIds, fieldFix.vinRows]);
+  const validRegions = useMemo(
+    () =>
+      deriveValidRegions({
+        regions,
+        vinAffectedRegionIds: fieldFix.vinAffectedRegionIds,
+        vinRows: fieldFix.vinRows,
+        countries,
+      }),
+    [regions, fieldFix.vinAffectedRegionIds, fieldFix.vinRows, countries],
+  );
 
   const applyRegionReleaseList = useCallback((list: RegionReleaseEntry[]) => {
     const l = Array.isArray(list) ? list : [];
     setRegionReleases(l);
     const docsReady = new Set<string>();
+    const releasedToApprover = new Set<string>();
     const releasedToRc = new Set<string>();
     l.forEach((r) => {
       if (r.documents_generated_at) docsReady.add(r.region_id);
+      if (r.released_to_cs_approver_at) releasedToApprover.add(r.region_id);
       if (r.released_to_rc_at) releasedToRc.add(r.region_id);
     });
     setDocumentReadyRegions(docsReady);
+    setReleasedToApproverRegions(releasedToApprover);
     setReleasedToRoRegions(releasedToRc);
   }, []);
 
+  /** CS Approver only works regions CS HQ explicitly released to them. */
   const step4DisplayRegions = useMemo(() => {
     const byId = new Map<string, Region>();
-    for (const r of validRegions) byId.set(r.id, r);
     for (const row of regionReleases) {
-      if (!byId.has(row.region_id)) {
-        const reg = regions.find((rg) => rg.id === row.region_id);
-        if (reg) byId.set(reg.id, reg);
-      }
+      if (!row.released_to_cs_approver_at) continue;
+      const reg =
+        regions.find((rg) => rg.id === row.region_id) ??
+        validRegions.find((rg) => rg.id === row.region_id);
+      if (reg) byId.set(reg.id, reg);
     }
     return [...byId.values()];
-  }, [validRegions, regionReleases, regions]);
+  }, [regionReleases, regions, validRegions]);
 
   useEffect(() => {
     if (!fieldFix?.id || fieldFix.partsNotApplicable) return;
@@ -520,20 +401,18 @@ export function CSApproverFieldFixDetail({ fieldFix, onBack, onRefresh }: CSAppr
       });
   }, [fieldFix?.id, fieldFix, applyRegionReleaseList]);
 
-  const fetchApprovalHistory = useCallback(() => {
-    if (!fieldFix?.id) return;
-    api.fieldFixes.getApprovalHistory(fieldFix.id)
-      .then((data) => setApprovalHistory(Array.isArray(data) ? data : []))
-      .catch(() => setApprovalHistory([]));
-  }, [fieldFix?.id]);
-
-  useEffect(() => {
-    fetchApprovalHistory();
-  }, [fetchApprovalHistory]);
-
   useEffect(() => {
     setRegionsLoading(true);
-    api.master.getRegions().then(setRegions).catch(() => setRegions([])).finally(() => setRegionsLoading(false));
+    Promise.all([api.master.getRegions(), api.master.getCountries()])
+      .then(([regs, ctr]) => {
+        setRegions(regs);
+        setCountries(ctr);
+      })
+      .catch(() => {
+        setRegions([]);
+        setCountries([]);
+      })
+      .finally(() => setRegionsLoading(false));
   }, []);
 
   useEffect(() => {
@@ -608,6 +487,20 @@ export function CSApproverFieldFixDetail({ fieldFix, onBack, onRefresh }: CSAppr
     );
   }, [fieldFix.vinRows, fieldFix.countryName]);
 
+  const vinRowsByRegionId = useMemo(() => {
+    const raw = Array.isArray(fieldFix.vinRows) ? fieldFix.vinRows : [];
+    const map = new Map<string, ReturnType<typeof normalizeToStandardVinRow>[]>();
+    for (const v of raw) {
+      const rec = v as Record<string, unknown>;
+      const std = normalizeToStandardVinRow(rec, { defaultCountry: fieldFix.countryName });
+      const rid = resolveRegionIdFromVinRow(rec, countries);
+      if (!rid) continue;
+      if (!map.has(rid)) map.set(rid, []);
+      map.get(rid)!.push(std);
+    }
+    return map;
+  }, [fieldFix.vinRows, fieldFix.countryName, countries]);
+
   const uniqueCountries = useMemo(() => {
     const s = new Set<string>();
     standardVinRows.forEach((r) => {
@@ -622,6 +515,33 @@ export function CSApproverFieldFixDetail({ fieldFix, onBack, onRefresh }: CSAppr
     const start = (vinPage - 1) * vinPageSize;
     return standardVinRows.slice(start, start + vinPageSize);
   }, [standardVinRows, vinPage, vinPageSize]);
+
+  useEffect(() => {
+    if (vinPage > vinTotalPages) {
+      setVinPage(vinTotalPages);
+    }
+  }, [vinPage, vinTotalPages]);
+
+  useEffect(() => {
+    setRegionVinPages((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const reg of validRegions) {
+        const count = vinRowsByRegionId.get(reg.id)?.length ?? 0;
+        const totalPages = Math.max(1, Math.ceil(count / vinPageSize));
+        const current = next[reg.id] ?? 1;
+        if (current > totalPages) {
+          next[reg.id] = totalPages;
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [validRegions, vinRowsByRegionId, vinPageSize]);
+
+  const setRegionVinPage = useCallback((regionId: string, page: number) => {
+    setRegionVinPages((prev) => ({ ...prev, [regionId]: page }));
+  }, []);
 
   const getStatusColor = (status: string): "released" | "pending" | "draft" | "returned" | "onHold" | "default" => {
     switch (status) {
@@ -649,13 +569,36 @@ export function CSApproverFieldFixDetail({ fieldFix, onBack, onRefresh }: CSAppr
     fieldFix.status !== "released";
   const canReturnOrArchive = fieldFix.status === "pending_cshq";
   const canReturnToQmCreator = fieldFix.status === "pending_cs_approval";
+  const canCsApproverSignOff = fieldFix.status === "pending_cs_approval";
   const csSignOff = fieldFix.csApproverSignedOff === true;
 
-  useEffect(() => {
-    if (wizardStep === 4 && !step4OpenRegionId && step4DisplayRegions.length > 0) {
-      setStep4OpenRegionId(step4DisplayRegions[0].id);
+  const handleCsApproveWithSignature = async (signature: SignatureSubmission) => {
+    if (!canCsApproverSignOff) return;
+    setCsApproving(true);
+    try {
+      await api.fieldFixes.csApprove(fieldFix.id, { remarks: "", signature });
+      setShowCsSignatureDialog(false);
+      toast.success("CS approval recorded with signature");
+      fetchApprovalHistory();
+      onRefresh?.();
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "CS approve failed";
+      toast.error(msg);
+      throw e;
+    } finally {
+      setCsApproving(false);
     }
-  }, [wizardStep, step4OpenRegionId, step4DisplayRegions]);
+  };
+
+  // Auto-select a region when entering step 4 or when the released-region list changes.
+  // Do not re-open when the user collapses the accordion (step4OpenRegionId → null).
+  useEffect(() => {
+    if (wizardStep !== 4 || step4DisplayRegions.length === 0) return;
+    setStep4OpenRegionId((prev) => {
+      if (prev && step4DisplayRegions.some((r) => r.id === prev)) return prev;
+      return step4DisplayRegions[0].id;
+    });
+  }, [wizardStep, step4DisplayRegions]);
 
   const toggleKitPreviewExpand = (id: string) => {
     setExpandedKitPreviewIds((prev) => {
@@ -701,7 +644,10 @@ export function CSApproverFieldFixDetail({ fieldFix, onBack, onRefresh }: CSAppr
     if (!fieldFix?.id || !regionForPreviewConfirm) return;
     setGenerateDocsLoading(true);
     try {
-      await api.fieldFixes.generateRegionalDocuments(fieldFix.id, regionForPreviewConfirm.id);
+      await api.fieldFixes.generateRegionalDocuments(fieldFix.id, regionForPreviewConfirm.id, {
+        includeVinList: includeVinInCoverLetter,
+        includeMarketName: includeMarketInCoverLetter,
+      });
       await api.fieldFixes.upsertRegionRelease(fieldFix.id, { region_id: regionForPreviewConfirm.id, documents_generated_at: true });
       const list = await api.fieldFixes.getRegionReleases(fieldFix.id);
       applyRegionReleaseList(list);
@@ -718,15 +664,39 @@ export function CSApproverFieldFixDetail({ fieldFix, onBack, onRefresh }: CSAppr
     }
   };
 
-  const handleReleaseToRc = async (regionId: string) => {
+  const openReleaseToRcModal = async (region: Region) => {
+    setReleaseRcRegion(region);
+    setShowReleaseRcModal(true);
+    setReleaseRcPickLoading(true);
+    try {
+      const pick = await api.fieldFixes.getCsRcSharePicklist(fieldFix.id, region.id);
+      setReleaseRcPickItems(pick.items || []);
+      setReleaseRcDefaultIds(
+        pick.default_selected_ids?.length
+          ? pick.default_selected_ids
+          : (pick.items || []).filter((i) => i.selected).map((i) => i.id),
+      );
+    } catch (e) {
+      console.error("Load RC share picklist failed", e);
+      toast.error("Could not load documents for release");
+      setShowReleaseRcModal(false);
+    } finally {
+      setReleaseRcPickLoading(false);
+    }
+  };
+
+  const handleConfirmReleaseToRc = async (documentIds: string[]) => {
+    if (!releaseRcRegion) return;
     setActionLoading(true);
     try {
-      await api.fieldFixes.upsertRegionRelease(fieldFix.id, { region_id: regionId, released_to_rc_at: true });
+      await api.fieldFixes.shareDocumentsToRc(fieldFix.id, releaseRcRegion.id, documentIds);
       const list = await api.fieldFixes.getRegionReleases(fieldFix.id);
       applyRegionReleaseList(list);
+      setShowReleaseRcModal(false);
+      setReleaseRcRegion(null);
       fetchApprovalHistory();
       onRefresh?.();
-      toast.success("Released to RO");
+      toast.success("Released to RO with selected documents");
     } catch (e) {
       console.error("Release to RO failed", e);
       const msg = e instanceof Error ? e.message : "Release to RO failed";
@@ -753,9 +723,45 @@ export function CSApproverFieldFixDetail({ fieldFix, onBack, onRefresh }: CSAppr
     }
   };
 
-  const handleDownload = async (type: "cover_letter" | "work_order" | "vin_list") => {
+  const csDocumentRegionId = useMemo(
+    () =>
+      resolveCsDocumentRegionId({
+        selectedRegion: selectedRegionForDocs,
+        openRegionId: step4OpenRegionId ?? regionForPreviewConfirm?.id ?? null,
+        validRegions: step4DisplayRegions,
+        documentReadyRegionIds: documentReadyRegions,
+      }),
+    [
+      selectedRegionForDocs,
+      step4OpenRegionId,
+      regionForPreviewConfirm,
+      step4DisplayRegions,
+      documentReadyRegions,
+    ],
+  );
+
+  const activeCsDocumentRegionId = useMemo(() => {
+    if (csDocViewer && csDocViewer.kind !== "uploaded" && csDocViewer.regionId) {
+      return csDocViewer.regionId;
+    }
+    return csDocumentRegionId;
+  }, [csDocViewer, csDocumentRegionId]);
+
+  const handleDownload = async (
+    type: "cover_letter" | "work_order" | "vin_list",
+    regionIdOverride?: string,
+  ) => {
+    const regionId = regionIdOverride ?? activeCsDocumentRegionId;
+    if (!regionId && step4DisplayRegions.length > 1) {
+      toast.error(
+        "Select a region in Document Preferences (or open a region in the workflow) before downloading regional documents.",
+      );
+      return;
+    }
     try {
-      await api.fieldFixes.downloadDocumentToFile(fieldFix.id, type);
+      await api.fieldFixes.downloadDocumentToFile(fieldFix.id, type, {
+        regionId: regionId ?? undefined,
+      });
     } catch (err) {
       console.error("Document download failed", err);
       toast.error("Could not download document");
@@ -833,13 +839,21 @@ export function CSApproverFieldFixDetail({ fieldFix, onBack, onRefresh }: CSAppr
   const handleSyncFalconClick = useCallback(async () => {
     setFalconBusy(true);
     try {
-      await new Promise((res) => setTimeout(res, 700));
+      const res = await api.fieldFixes.syncFalconById(fieldFix.id);
       onRefresh?.();
-      toast.success("Falcon sync completed for this record");
+      toast.success(
+        res.message ||
+          (res.falcon_sync as { isResync?: boolean })?.isResync
+            ? "Field fix re-synced to Falcon"
+            : "Field fix synced to Falcon"
+      );
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : "Falcon sync failed";
+      toast.error(msg);
     } finally {
       setFalconBusy(false);
     }
-  }, [onRefresh]);
+  }, [fieldFix.id, onRefresh]);
 
   /** Finish wizard without leaving field fix detail (do not use header/list back navigation). */
   const handleWizardDone = () => {
@@ -952,6 +966,17 @@ export function CSApproverFieldFixDetail({ fieldFix, onBack, onRefresh }: CSAppr
                   Save Overrides
                 </Button>
               )}
+              {canCsApproverSignOff && (
+                <Button
+                  size="sm"
+                  className="h-10 gap-2 rounded-lg bg-emerald-600 px-6 font-medium text-white hover:bg-emerald-700"
+                  onClick={() => setShowCsSignatureDialog(true)}
+                  disabled={csApproving}
+                >
+                  {csApproving ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Check className="h-4 w-4 mr-2" />}
+                  Approve & sign
+                </Button>
+              )}
               {canReturnToQmCreator && (
                 <Button
                   variant="ghost"
@@ -1051,7 +1076,7 @@ export function CSApproverFieldFixDetail({ fieldFix, onBack, onRefresh }: CSAppr
                         <span className="text-[11px] font-medium text-[#667085]">Region</span>
                         <div className="flex flex-wrap gap-1.5">
                           {validRegions.length > 0 ? (
-                            validRegions.slice(0, 4).map((region) => (
+                            validRegions.map((region) => (
                               <Badge key={region.id} variant="secondary" className="rounded-md border border-[#EAECF0] bg-white px-2 py-0.5 text-[11px] font-normal text-[#344054]">
                                 {region.name}
                               </Badge>
@@ -1090,6 +1115,10 @@ export function CSApproverFieldFixDetail({ fieldFix, onBack, onRefresh }: CSAppr
                       <div className="grid grid-cols-[140px_minmax(0,1fr)] gap-3 py-3">
                         <span className="text-[11px] font-medium text-[#667085]">CFT Team</span>
                         <span className="text-sm font-medium text-[#101828]">{fieldFix.cftType ?? "—"}</span>
+                      </div>
+                      <div className="grid grid-cols-[140px_minmax(0,1fr)] gap-3 py-3">
+                        <span className="text-[11px] font-medium text-[#667085]">Manufacturer key</span>
+                        <span className="text-sm font-medium text-[#101828]">{fieldFix.manufacturerKey ?? "—"}</span>
                       </div>
                       <div className="grid grid-cols-[140px_minmax(0,1fr)] gap-3 py-3">
                         <span className="flex items-center text-[11px] font-medium text-[#667085] self-center">
@@ -1271,26 +1300,30 @@ export function CSApproverFieldFixDetail({ fieldFix, onBack, onRefresh }: CSAppr
             </div>
 
             <ReviewSurface
+              title="CS regional documents (generated per region)"
+              subtitle="Region-isolated cover letters, work orders & VIN lists"
+            >
+              <DocumentsTabV2 fieldFixId={fieldFix.id} defaultFlow="CS" canGenerate={true} />
+            </ReviewSurface>
+
+            <ReviewSurface
               title="Documents Preview"
               subtitle={hasAnyOverrides ? "Currently using custom CS Approver overrides" : "Final documents generated based on field fix data"}
               data-figma="2005-48198"
             >
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
                 <CompactDocumentCard
-                  fileName="CoverLetter.xlsx"
-                  thumbnailVariant="letter"
+                  fileName="CoverLetter.docx"
                   onView={() => setCsDocViewer({ kind: "system", docType: "cover_letter" })}
                   onDownload={() => handleDownload("cover_letter")}
                 />
                 <CompactDocumentCard
                   fileName="WorkOrder.xlsx"
-                  thumbnailVariant="form"
                   onView={() => setCsDocViewer({ kind: "system", docType: "work_order" })}
                   onDownload={() => handleDownload("work_order")}
                 />
                 <CompactDocumentCard
                   fileName="VIN_List.xlsx"
-                  thumbnailVariant="sheet"
                   onView={() => setCsDocViewer({ kind: "vin_list" })}
                   onDownload={() => handleDownload("vin_list")}
                 />
@@ -1300,26 +1333,15 @@ export function CSApproverFieldFixDetail({ fieldFix, onBack, onRefresh }: CSAppr
                     Loading additional documents…
                   </div>
                 ) : (
-                  uploadedDocs.map((doc) => {
-                    const fileName = doc.file_name || "unnamed_document";
-                    const lower = fileName.toLowerCase();
-                    const thumb: "letter" | "form" | "sheet" =
-                      lower.endsWith(".xlsx") || lower.endsWith(".xls") || lower.endsWith(".csv")
-                        ? "sheet"
-                        : lower.endsWith(".pdf")
-                          ? "letter"
-                          : "form";
-                    return (
+                  uploadedDocs.map((doc) => (
                       <CompactDocumentCard
                         key={doc.id}
                         fileName={doc.file_name}
-                        thumbnailVariant={thumb}
                         downloadDisabled
                         onView={() => setCsDocViewer({ kind: "uploaded", doc })}
                         onDownload={() => toast.info("Per-file download from this list is not available yet")}
                       />
-                    );
-                  })
+                    ))
                 )}
               </div>
             </ReviewSurface>
@@ -1436,12 +1458,33 @@ export function CSApproverFieldFixDetail({ fieldFix, onBack, onRefresh }: CSAppr
                                 <div className="flex min-w-0 items-center gap-2">
                                   <span className="font-medium text-[#344054]">{reg.name}</span>
                                   <Badge variant="secondary" className="font-normal">{reg.code || "Region"}</Badge>
+                                  <Badge variant="secondary" className="rounded-md border-0 bg-[#F2F4F7] px-2 py-0.5 text-[10px] font-medium text-[#475467]">
+                                    {vinRowsByRegionId.get(reg.id)?.length ?? 0} VINs
+                                  </Badge>
                                 </div>
                                 <ChevronDown className={cn("h-5 w-5 text-slate-400", open ? "rotate-180" : "")} />
                               </button>
                               {open && (
-                                <div className="border-t border-[#EEF2F6] px-4 pb-4 pt-3 text-sm text-slate-600">
-                                  VIN allocation by region is managed when releasing to RO. Use the table above for the full VIN list ({fieldFix.totalVINs} total).
+                                <div className="border-t border-[#EEF2F6] px-0 pb-2 pt-2 text-sm text-slate-600">
+                                  {(() => {
+                                    const rowsForReg = vinRowsByRegionId.get(reg.id) ?? [];
+                                    if (rowsForReg.length === 0) {
+                                      return (
+                                        <p className="px-4 pb-2 text-xs text-slate-500">
+                                          No VINs mapped to this region from country data. Check QM upload country columns or VIN master country.
+                                        </p>
+                                      );
+                                    }
+                                    return (
+                                      <PaginatedStandardVinTable
+                                        rows={rowsForReg}
+                                        page={regionVinPages[reg.id] ?? 1}
+                                        onPageChange={(p) => setRegionVinPage(reg.id, p)}
+                                        pageSize={vinPageSize}
+                                        variant="compact"
+                                      />
+                                    );
+                                  })()}
                                 </div>
                               )}
                             </Card>
@@ -1482,7 +1525,7 @@ export function CSApproverFieldFixDetail({ fieldFix, onBack, onRefresh }: CSAppr
               ) : step4DisplayRegions.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 py-12 text-center text-slate-500">
                   <MapPin className="mx-auto mb-2 h-10 w-10 opacity-50" />
-                  No valid regions available
+                  No regions released from CS HQ yet. CS HQ must release a region to you before you can verify documents.
                 </div>
               ) : (
                 <div className="space-y-3">
@@ -1510,12 +1553,40 @@ export function CSApproverFieldFixDetail({ fieldFix, onBack, onRefresh }: CSAppr
                                   <p className="font-semibold text-[#344054]">Regional Document</p>
                                   <p className="mt-1 text-sm text-[#667085]">Verify generated documents or upload overrides.</p>
                                   {docsReady ? (
-                                    <div className="mt-3 space-y-2">
+                                    <div className="mt-3 space-y-3">
                                       <div className="flex items-center gap-2 text-sm font-medium text-green-700">
                                         <CheckCircle2 className="h-4 w-4" />
                                         Document Ready
                                       </div>
-                                      <ReviewMiniDocCard fileName="TechnicalDocs.xlsx" />
+                                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                                        <CompactDocumentCard
+                                          fileName="Cover Letter.docx"
+                                          onView={() => setCsDocViewer({ kind: "system", docType: "cover_letter", regionId: region.id })}
+                                          onDownload={() => void handleDownload("cover_letter", region.id)}
+                                        />
+                                        <CompactDocumentCard
+                                          fileName="Work Order.xlsx"
+                                          onView={() => setCsDocViewer({ kind: "system", docType: "work_order", regionId: region.id })}
+                                          onDownload={() => void handleDownload("work_order", region.id)}
+                                        />
+                                        <CompactDocumentCard
+                                          fileName="VIN List.xlsx"
+                                          onView={() => setCsDocViewer({ kind: "vin_list", regionId: region.id })}
+                                          onDownload={() => void handleDownload("vin_list", region.id)}
+                                        />
+                                      </div>
+                                      {fieldFix?.id && (
+                                        <FieldFixAdditionalDocumentsPanel
+                                          fieldFixId={fieldFix.id}
+                                          kind="region_additional"
+                                          regionId={region.id}
+                                          canUpload={false}
+                                          canDelete={false}
+                                          title="Uploaded documents"
+                                          description="Additional documents uploaded for this region."
+                                          emptyText="No additional uploaded documents for this region."
+                                        />
+                                      )}
                                     </div>
                                   ) : (
                                     <div className="mt-3 rounded-xl border border-dashed border-[#D0D5DD] bg-[#FCFCFD] px-4 py-5 text-sm text-[#667085]">
@@ -1550,9 +1621,9 @@ export function CSApproverFieldFixDetail({ fieldFix, onBack, onRefresh }: CSAppr
                                   Upload File
                                 </Button>
                                 <Button
-                                  variant="ghost"
+                                  variant="outline"
                                   size="sm"
-                                  className="h-9 rounded-[10px] px-3 text-[#D80C0C] hover:bg-red-50"
+                                  className="h-9 rounded-[10px] px-3 !border !border-[#D80C0C] !bg-white !text-[#D80C0C] text-sm font-semibold shadow-[0_1px_2px_rgba(0,0,0,0.05)] hover:!bg-[#fff3f3] hover:!border-[#D80C0C] hover:!text-[#D80C0C] disabled:!border-[#D80C0C] disabled:!text-[#D80C0C]"
                                   disabled={!canEditFlow || released || generateDocsLoading}
                                   onClick={() => void handleGenerateRegionDocs(region)}
                                 >
@@ -1577,7 +1648,7 @@ export function CSApproverFieldFixDetail({ fieldFix, onBack, onRefresh }: CSAppr
                                     variant="outline"
                                     className="h-9 rounded-[10px] border-[#FF0000] px-3 text-[#FF0000] hover:bg-red-50"
                                     disabled={!canEditFlow || !docsReady || actionLoading}
-                                    onClick={() => handleReleaseToRc(region.id)}
+                                    onClick={() => void openReleaseToRcModal(region)}
                                   >
                                     {actionLoading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}
                                     Release to RO
@@ -1726,6 +1797,10 @@ export function CSApproverFieldFixDetail({ fieldFix, onBack, onRefresh }: CSAppr
                         fieldFixId={fieldFix.id}
                         regionId={regionForPreviewConfirm?.id ?? null}
                         type={docTab}
+                        documentFlow="CS"
+                        previewDraft
+                        includeVinList={includeVinInCoverLetter}
+                        includeMarketName={includeMarketInCoverLetter}
                         procedures={procedures}
                         data={{
                           ...documentPreviewData,
@@ -1846,6 +1921,19 @@ export function CSApproverFieldFixDetail({ fieldFix, onBack, onRefresh }: CSAppr
         </DialogContent>
       </Dialog>
 
+      <SignatureCaptureDialog
+        open={showCsSignatureDialog}
+        onOpenChange={(open) => {
+          setShowCsSignatureDialog(open);
+          if (!open) setCsApproving(false);
+        }}
+        approverLabel="cs_approver"
+        title="Sign to approve"
+        description="Your signature will appear on generated CS regional cover letters."
+        onSubmit={handleCsApproveWithSignature}
+        submitting={csApproving}
+      />
+
       <Dialog open={showArchiveDialog} onOpenChange={setShowArchiveDialog}>
         <DialogContent className="max-w-sm">
           <DialogHeader>
@@ -1869,7 +1957,7 @@ export function CSApproverFieldFixDetail({ fieldFix, onBack, onRefresh }: CSAppr
           if (!open) setCsDocViewer(null);
         }}
       >
-        <DialogContent className="max-w-4xl max-h-[90vh] flex flex-col gap-0 p-0 overflow-hidden">
+        <DialogContent className="w-[94vw] max-w-[94vw] sm:max-w-[920px] max-h-[92vh] flex flex-col gap-0 p-0 overflow-hidden">
           <DialogHeader className="px-6 pt-6 pb-2 shrink-0">
             <DialogTitle>
               {csDocViewer?.kind === "system" && csDocViewer.docType === "cover_letter" && "Cover letter"}
@@ -1892,9 +1980,21 @@ export function CSApproverFieldFixDetail({ fieldFix, onBack, onRefresh }: CSAppr
                 <div className="p-4 min-h-[320px]">
                   <DocumentPreview
                     fieldFixId={fieldFix.id}
+                    regionId={activeCsDocumentRegionId}
                     type={csDocViewer.docType}
+                    documentFlow="CS"
                     procedures={procedures}
-                    data={documentPreviewData}
+                    data={{
+                      ...documentPreviewData,
+                      regionName:
+                        step4DisplayRegions.find((r) => r.id === activeCsDocumentRegionId)?.name ??
+                        validRegions.find((r) => r.id === activeCsDocumentRegionId)?.name ??
+                        documentPreviewData.regionName,
+                      regionCode:
+                        step4DisplayRegions.find((r) => r.id === activeCsDocumentRegionId)?.code ??
+                        validRegions.find((r) => r.id === activeCsDocumentRegionId)?.code ??
+                        documentPreviewData.regionCode,
+                    }}
                   />
                 </div>
               </div>
@@ -2155,11 +2255,40 @@ export function CSApproverFieldFixDetail({ fieldFix, onBack, onRefresh }: CSAppr
         </DialogContent>
       </Dialog>
 
+      <ReleaseDocumentsPickDialog
+        open={showReleaseRcModal}
+        onOpenChange={(open) => {
+          setShowReleaseRcModal(open);
+          if (!open) setReleaseRcRegion(null);
+        }}
+        title="Release to RO — select documents"
+        description="Choose which QM and CS documents RO users may access for this region."
+        regionLabel={releaseRcRegion?.name || releaseRcRegion?.code || null}
+        loading={releaseRcPickLoading}
+        submitting={actionLoading}
+        items={releaseRcPickItems}
+        initialSelectedIds={releaseRcDefaultIds}
+        confirmLabel="Release to RO"
+        onConfirm={handleConfirmReleaseToRc}
+      />
+
       <VersionHistoryDialog
         open={showVersionHistory}
         onOpenChange={setShowVersionHistory}
+        fieldFixId={fieldFix.id}
         fieldFixName={fieldFix.name}
         versions={versionTimeline}
+        onViewVersion={setViewingVersion}
+      />
+
+      <FieldFixVersionViewerDialog
+        open={!!viewingVersion}
+        onOpenChange={(open) => {
+          if (!open) setViewingVersion(null);
+        }}
+        fieldFixId={fieldFix.id}
+        fieldFixName={fieldFix.name}
+        versionLabel={viewingVersion}
       />
     </div>
   );

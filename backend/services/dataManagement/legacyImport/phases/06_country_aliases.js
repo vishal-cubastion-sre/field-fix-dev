@@ -41,15 +41,38 @@ export default async function phase06_country_aliases(ctx) {
     let inserted = 0;
     let updated = 0;
     let unmatched = 0;
+    let skippedDeleted = 0;
+    let skippedEmptyName = 0;
+    /** @type {Array<{ legacy_name: string, legacy_iso: string | null, reason: string }>} */
+    const unmatchedDetails = [];
 
     for (const r of rows) {
-      if (r.MARK_AS_DELETE === '1') continue;
+      if (r.MARK_AS_DELETE === '1') {
+        skippedDeleted += 1;
+        continue;
+      }
       const legacyName = (r.COUNTRY_NAME || '').trim();
-      if (!legacyName) continue;
+      if (!legacyName) {
+        skippedEmptyName += 1;
+        continue;
+      }
       const isoCode = (r.COUNTRY_ISO_ID || '').trim().toUpperCase();
       const key = legacyName.toUpperCase();
       const resolvedId = byCode.get(isoCode) || byName.get(key) || null;
-      if (!resolvedId) unmatched += 1;
+      if (!resolvedId) {
+        unmatched += 1;
+        let reason = 'name_and_iso_not_in_ffp2_countries';
+        if (!isoCode) {
+          reason = 'no_legacy_iso_and_name_not_in_ffp2_countries';
+        } else if (!byCode.has(isoCode)) {
+          reason = 'legacy_iso_not_in_ffp2_and_name_not_in_ffp2_countries';
+        }
+        unmatchedDetails.push({
+          legacy_name: legacyName,
+          legacy_iso: isoCode || null,
+          reason,
+        });
+      }
 
       const upsert = await client.query(
         `INSERT INTO legacy_country_alias (legacy_name, country_id, country_code, notes)
@@ -74,9 +97,16 @@ export default async function phase06_country_aliases(ctx) {
     await client.query('COMMIT');
     await state.setPhaseSummary({
       total_legacy_countries: rows.length,
+      legacy_countries_processed: rows.length - skippedDeleted - skippedEmptyName,
+      legacy_countries_matched: rows.length - skippedDeleted - skippedEmptyName - unmatched,
+      skipped_mark_as_delete: skippedDeleted,
+      skipped_empty_name: skippedEmptyName,
       aliases_inserted: inserted,
       aliases_updated: updated,
       legacy_countries_without_ffp2_match: unmatched,
+      unmatched_countries: unmatchedDetails.sort((a, b) =>
+        a.legacy_name.localeCompare(b.legacy_name)
+      ),
     });
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});

@@ -48,24 +48,20 @@ function collectMaterialDescriptionIds(masterRow, partsArr) {
   return [...new Set(ids)];
 }
 
+function registerDescriptionInMap(map, norm, partNumber, descEn, descJa) {
+  const key = norm(partNumber);
+  if (!key || (!trimStr(descEn) && !trimStr(descJa))) return;
+  map.set(key, { en: descEn, ja: descJa });
+}
+
 /**
  * part_number -> kit/child description from master_cft_data.parts_json + material_descriptions
  * (covers rows saved with only materialDescriptionId or empty descriptionEN).
+ * @param {object} masterRow
+ * @param {Map<number, { description_en?: string, description_ja?: string }>} matById
  */
-async function buildPartNumberDescriptionLookup(masterRow) {
+export function buildDescriptionLookupMap(masterRow, matById) {
   const partsArr = safeParsePartsJson(masterRow.parts_json);
-  const idList = collectMaterialDescriptionIds(masterRow, partsArr);
-  const matById = new Map();
-  if (idList.length > 0) {
-    const res = await query(
-      'SELECT id, description_en, description_ja FROM material_descriptions WHERE id = ANY($1::int[])',
-      [idList]
-    );
-    for (const row of res.rows || []) {
-      matById.set(Number(row.id), row);
-    }
-  }
-
   const cftMat =
     masterRow.material_description_id != null
       ? matById.get(Number(masterRow.material_description_id))
@@ -75,23 +71,33 @@ async function buildPartNumberDescriptionLookup(masterRow) {
   const norm = (pn) => trimStr(pn).toUpperCase();
 
   for (const part of partsArr) {
-    const kitPn = part.kitPartNumber || part.kit_part_number || '';
+    const rowPn =
+      part.kitPartNumber ||
+      part.kit_part_number ||
+      part.partNumber ||
+      part.part_number ||
+      '';
     const kitMatId = part.materialDescriptionId ?? part.material_description_id;
     const kitMat = kitMatId != null ? matById.get(Number(kitMatId)) : null;
-    const kitDescEn = pickFirstDescription(
+    const rowDescEn = pickFirstDescription(
       part.descriptionEN,
       part.description_en,
+      part.description,
       kitMat?.description_en,
       cftMat?.description_en,
     );
-    const kitDescJa = pickFirstDescription(
+    const rowDescJa = pickFirstDescription(
       part.descriptionJAP,
       part.description_jap,
       kitMat?.description_ja,
-      cftMat?.description_ja
+      cftMat?.description_ja,
     );
-    const k = norm(kitPn);
-    if (k && (kitDescEn || kitDescJa)) map.set(k, { en: kitDescEn, ja: kitDescJa });
+    registerDescriptionInMap(map, norm, rowPn, rowDescEn, rowDescJa);
+
+    const altPn = part.partNumber || part.part_number || '';
+    if (altPn && norm(altPn) !== norm(rowPn)) {
+      registerDescriptionInMap(map, norm, altPn, rowDescEn, rowDescJa);
+    }
 
     for (const child of part.childParts || []) {
       const cp = child.partNumber || child.part_number || '';
@@ -106,16 +112,39 @@ async function buildPartNumberDescriptionLookup(masterRow) {
       const cdJa = pickFirstDescription(
         child.descriptionJAP,
         child.description_jap,
-        childMat?.description_ja
+        childMat?.description_ja,
       );
-      const ck = norm(cp);
-      if (ck && (cdEn || cdJa)) map.set(ck, { en: cdEn, ja: cdJa });
+      registerDescriptionInMap(map, norm, cp, cdEn, cdJa);
     }
   }
+
+  const masterKitPn = masterRow.kit_part_number;
+  if (masterKitPn) {
+    const kitEn = pickFirstDescription(cftMat?.description_en);
+    const kitJa = pickFirstDescription(cftMat?.description_ja);
+    registerDescriptionInMap(map, norm, masterKitPn, kitEn, kitJa);
+  }
+
   return map;
 }
 
-function enrichPartsRows(parts, descByPartNumber) {
+async function buildPartNumberDescriptionLookup(masterRow) {
+  const partsArr = safeParsePartsJson(masterRow.parts_json);
+  const idList = collectMaterialDescriptionIds(masterRow, partsArr);
+  const matById = new Map();
+  if (idList.length > 0) {
+    const res = await query(
+      'SELECT id, description_en, description_ja FROM material_descriptions WHERE id = ANY($1::int[])',
+      [idList],
+    );
+    for (const row of res.rows || []) {
+      matById.set(Number(row.id), row);
+    }
+  }
+  return buildDescriptionLookupMap(masterRow, matById);
+}
+
+export function enrichPartsRows(parts, descByPartNumber) {
   if (!parts.length || descByPartNumber.size === 0) return parts;
   return parts.map((row) => {
     const key = trimStr(row.part_number).toUpperCase();
@@ -168,6 +197,17 @@ export class PartService {
     }));
 
     return await PartModel.createBulk(partsWithFieldFixId);
+  }
+
+  /** Delete existing rows and insert the current kit snapshot (avoids duplicate kit rows on re-save). */
+  static async replacePartsForFieldFix(fieldFixId, parts = []) {
+    if (!fieldFixId) {
+      throw new Error('field_fix_id is required');
+    }
+    if (!Array.isArray(parts)) {
+      throw new Error('Parts array is required');
+    }
+    return await PartModel.replaceForFieldFix(fieldFixId, parts);
   }
 
   static async updatePart(id, data) {

@@ -22,7 +22,8 @@ export const DOCUMENT_DOWNLOAD_KEYS = {
 
 const RECALL_COVER = '000_Recall Brake Dragging EU_cover letter.docx';
 const SERVICE_COVER = 'C00985 SC Notification eCanter Flasher bulb_KTB.docx';
-const QM_WORK_ORDER = '002_Template_order (1).xlsx';
+const QM_WORK_ORDER = 'C00985_003 Order 1.xlsx';
+const QM_WORK_ORDER_FALLBACK = '002_Recall Brake Dragging EU_order.xlsx';
 const CS_COVER = 'C00985 SC Notification eCanter Flasher bulb_KTB 1.docx';
 const CS_WORK_ORDER = 'C00985_003 Order 1.xlsx';
 
@@ -52,6 +53,7 @@ export function getQmWorkOrderTemplateConfig(campaignType) {
     fileName: QM_WORK_ORDER,
     contentType: CT_XLSX,
     engine: TEMPLATE_ENGINE.XLSX,
+    fallbackFileName: QM_WORK_ORDER_FALLBACK,
   };
 }
 
@@ -74,11 +76,12 @@ export function getCsCoverLetterTemplateConfig() {
  * @returns {{ fileName: string, contentType: string, engine: string, fallbackFileName: string }}
  */
 export function getCsWorkOrderTemplateConfig() {
+  // Same styled XLSX as QM; CS output differs only by region_blocks scoping in renderWorkOrderXlsx.
   return {
-    fileName: CS_WORK_ORDER,
+    fileName: QM_WORK_ORDER,
     contentType: CT_XLSX,
     engine: TEMPLATE_ENGINE.XLSX,
-    fallbackFileName: QM_WORK_ORDER,
+    fallbackFileName: QM_WORK_ORDER_FALLBACK,
   };
 }
 

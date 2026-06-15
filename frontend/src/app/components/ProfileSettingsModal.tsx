@@ -16,6 +16,7 @@ import DropdownSelect from "../../components/common/DropdownSelect";
 import { FormField } from "./field-fix";
 import { cn } from "./ui/utils";
 import { Camera, Loader2, Mail, Save, Trash2, X } from "lucide-react";
+import { ProfileSignatureSection } from "./signatures/ProfileSignatureSection";
 
 const FIELD_INPUT_CLASS =
   "h-11 rounded-[10px] border border-[#D0D5DD] bg-white px-4 text-[15px] font-medium text-[#344054] shadow-none focus-visible:border-[#D0D5DD] focus-visible:ring-2 focus-visible:ring-[#D0D5DD]/25";
@@ -303,6 +304,8 @@ export function ProfileSettingsModal({ open, onOpenChange }: ProfileSettingsModa
                   />
                 </FormField>
               </div>
+
+              <ProfileSignatureSection active={open} />
             </div>
 
             <div className="flex shrink-0 items-center justify-end gap-3 border-t border-[#E7E7E7] px-5 py-3">

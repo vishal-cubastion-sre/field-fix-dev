@@ -7,6 +7,7 @@ import i18n from "../../i18n";
 import { FieldFix, type UserRole } from "../App";
 import {
   api,
+  triggerBlobDownload,
   Region,
   VehicleModel,
   Aggregate,
@@ -15,7 +16,19 @@ import {
   Country,
   FieldFixDocument,
   type ApprovalHistoryEntry,
+  type WscMarketBucket,
 } from "../../lib/api";
+import { parseUuid } from "../../utils/parseRouteId";
+import { campaignTypeToDb, campaignTypeToUi } from "../../utils/campaignType";
+import {
+  isFalconSyncedForVinValidate,
+} from "../../lib/falconVinValidate";
+import { matchCountryFromRows, resolveWscForVinSync } from "../../modules/code-generation/utils/wscResolution";
+import {
+  DrilldownMetric,
+  DrilldownTable,
+  type VinDrilldownRow,
+} from "./field-fix/releaseDrilldown";
 import { beginApiRequest, endApiRequest } from "../../lib/apiLoading";
 import { useAuth } from "../../context/AuthContext";
 import { Button } from "./ui/button";
@@ -63,9 +76,15 @@ import { groupPartsIntoKitGroups } from "./field-fix/groupPartsIntoKitGroups";
 import {
   getKitPartDisplayDescription,
   getKitPartDisplayJapanese,
+  mergeKitPartsDescriptionsFromMaster,
   normalizeKitPartFromStorage,
   type MaterialDescriptionLike,
 } from "../../modules/code-generation/utils/kitPartDisplay";
+import { useFieldFixPartDescriptions } from "../../hooks/useFieldFixPartDescriptions";
+import {
+  enrichWscCodesForDisplay,
+  mergeWscBucketsFromApi,
+} from "../../modules/code-generation/utils/brdWscMarkets";
 import "./CreateFieldFix.css";
 
 /** Same mapping as App `deriveUserRole` — editing an existing campaign is QM Creator only. */
@@ -93,6 +112,128 @@ function derivePortalUserRole(selectedRole: string | null, user: { roles?: { cod
   return map[code] ?? "creator";
 }
 
+type UnmappedVinDetail = {
+  vin: string;
+  country_name?: string | null;
+  bucket_code?: string | null;
+};
+
+function formatUnmappedVinPreview(
+  details: UnmappedVinDetail[] | undefined,
+  fallbackVins: string[]
+): string {
+  if (Array.isArray(details) && details.length > 0) {
+    const parts = details.slice(0, 5).map((d) => {
+      const country = d.country_name || "Unknown country";
+      const bucket = d.bucket_code ? ` → bucket ${d.bucket_code}` : "";
+      return `${d.vin} (${country}${bucket})`;
+    });
+    const suffix = details.length > 5 ? "..." : "";
+    return `Unmapped VINs (country not covered by selected WSC codes): ${parts.join(", ")}${suffix}`;
+  }
+  return `Unmapped VINs: ${fallbackVins.slice(0, 5).join(", ")}${fallbackVins.length > 5 ? "..." : ""}`;
+}
+
+type FalconPreviewVinDetail = {
+  vin: string;
+  countryCode?: string | null;
+  countryName?: string | null;
+  country?: string | null;
+};
+
+function enrichFalconPreviewRowsWithVins(
+  rows: any[],
+  wscCodes: WscCode[],
+  procedures: WorkProcedure[],
+  vinDetailByProcedure: Record<string, FalconPreviewVinDetail[]>,
+  countries: Country[]
+): any[] {
+  return rows.map((row) => {
+    if (Array.isArray(row.vins) && row.vins.length > 0) return row;
+
+    const orderNo = Number(row.order_number);
+    const targetWsc = String(row.wsc_code || "").trim();
+    if (!Number.isFinite(orderNo) || orderNo < 1 || !targetWsc) return row;
+
+    const proc = procedures[orderNo - 1];
+    if (!proc) return row;
+
+    const details =
+      vinDetailByProcedure[proc.id] ??
+      vinDetailByProcedure[String(orderNo)] ??
+      [];
+    const vins: string[] = [];
+
+    for (const d of details) {
+      const vin = String(d.vin || "").trim().toUpperCase();
+      if (!vin) continue;
+      const uploadLookup = matchCountryFromRows(countries, {
+        countryCode: d.countryCode,
+        countryName: d.countryName ?? d.country,
+      });
+      const res = resolveWscForVinSync(
+        {
+          countryId: uploadLookup?.id ?? null,
+          countryRegionId: uploadLookup?.region_id ?? null,
+          countryMarketBucketId: uploadLookup?.wsc_market_bucket_id ?? null,
+          countryMarketBucketCode: uploadLookup?.wsc_market_bucket_code ?? null,
+        },
+        wscCodes
+      );
+      if (res.resolved_wsc_code === targetWsc) {
+        vins.push(vin);
+      }
+    }
+
+    const sortedVins = [...vins].sort((a, b) => a.localeCompare(b));
+    return {
+      ...row,
+      vins: sortedVins,
+      vin_count: sortedVins.length || Number(row.vin_count) || 0,
+    };
+  });
+}
+
+function buildFalconPreviewVinDrilldownRows(
+  previewRow: {
+    wsc_code?: string;
+    field_fix_code?: string;
+    order_number?: number;
+    vins?: string[];
+  },
+  vinDetailByVin: Map<string, FalconPreviewVinDetail>,
+  countries: Country[],
+  regions: Region[],
+  wscCodes: WscCode[]
+): VinDrilldownRow[] {
+  const vins = Array.isArray(previewRow.vins) ? previewRow.vins : [];
+  const wscCode = String(previewRow.wsc_code || "").trim();
+  const wscEntry = wscCodes.find((w) => w.wsc_code === wscCode);
+
+  return vins.map((vin) => {
+    const detail = vinDetailByVin.get(vin);
+    const uploadLookup = matchCountryFromRows(countries, {
+      countryCode: detail?.countryCode,
+      countryName: detail?.countryName ?? detail?.country,
+    });
+    const countryName = detail?.countryName || detail?.country || "—";
+    const regionId = uploadLookup?.region_id;
+    const regionName =
+      wscEntry?.region_name ||
+      (regionId ? regions.find((r) => r.id === regionId)?.name : null) ||
+      "—";
+
+    return {
+      vin,
+      wscCode: wscCode || "—",
+      region: regionName,
+      country: countryName,
+      vinStatus: "Pending",
+      completionDate: "—",
+    };
+  });
+}
+
 // Utility for conditionally joining class names
 const cn = (...classes: (string | undefined | null | boolean)[]) => classes.filter(Boolean).join(" ");
 
@@ -102,17 +243,6 @@ function formatFileSize(bytes: number) {
   if (mb >= 1) return `${mb.toFixed(1)} MB`;
   const kb = bytes / 1024;
   return `${Math.max(1, Math.round(kb)).toLocaleString()} KB`;
-}
-
-function triggerBlobDownload(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
 }
 
 function parseVinProductionDate(value: unknown) {
@@ -239,6 +369,7 @@ const INITIAL_FORM_DATA: Partial<FieldFixFormData> = {
   laborCost: null,
   nonOemPartsCost: null,
   serviceCost: null,
+  jimuhiCost: null,
   budgetAllocated: null,
   description: "",
   qmReleaseDate: "",
@@ -266,6 +397,8 @@ interface WscCode {
   region_code: string;
   region_name: string;
   wsc_code: string;
+  wsc_bucket_code?: string;
+  wsc_market_bucket_id?: string;
   subtext?: string;
 }
 
@@ -274,6 +407,7 @@ interface ChildPart {
   partNumber: string;
   description: string;
   quantity: number;
+  materialDescriptionId?: string;
 }
 
 
@@ -289,6 +423,7 @@ interface KitPart {
   childParts: ChildPart[];
   isExpanded: boolean;
   isManual?: boolean;
+  materialDescriptionId?: string;
 }
 
 interface FieldFixFormData {
@@ -302,6 +437,7 @@ interface FieldFixFormData {
   laborCost?: number | null;
   nonOemPartsCost?: number | null;
   serviceCost?: number | null;
+  jimuhiCost?: number | null;
   budgetAllocated: number | null;
   description: string;
   qmReleaseDate: string;
@@ -383,7 +519,6 @@ function validateCreateFieldFixStep2(
   fd: Partial<FieldFixFormData>,
   workProcedures: WorkProcedure[],
   vinRowsByStep: Record<string, any[]>,
-  requirePartNumber: boolean,
   partsNotApplicable: boolean
 ): CreateFieldFixStepErrors {
   const e: CreateFieldFixStepErrors = {};
@@ -400,7 +535,6 @@ function validateCreateFieldFixStep2(
   for (const p of procs) {
     const stepKey = `step-${p.id}`;
     const vins = vinRowsByStep[stepKey] || [];
-    const pns = parseProcedurePartNumbers(p);
     if (!(p.description || "").trim()) {
       e.workProcedure = "Each work step needs a step description.";
       return e;
@@ -411,10 +545,6 @@ function validateCreateFieldFixStep2(
     }
     if ((p.laborTime ?? 0) <= 0) {
       e.workProcedure = "Enter labor hours greater than zero for each work step.";
-      return e;
-    }
-    if (requirePartNumber && pns.length === 0) {
-      e.workProcedure = "Select at least one part number for each work step.";
       return e;
     }
   }
@@ -474,13 +604,14 @@ export function CreateFieldFix({ onCancel, onSave }: CreateFieldFixProps) {
 
   const [regions, setRegions] = useState<Region[]>([]);
   const [countries, setCountries] = useState<Country[]>([]);
+  const [displayWscBuckets, setDisplayWscBuckets] = useState<WscMarketBucket[]>([]);
   const [vehicleModels, setVehicleModels] = useState<VehicleModel[]>([]);
   const [aggregates, setAggregates] = useState<Aggregate[]>([]);
   const [subAggregates, setSubAggregates] = useState<SubAggregate[]>([]);
   const [cftList, setCftList] = useState<Array<{ cft_number: string; wsc_code: string; kit_part_number: string; campaign_type?: string }>>([]);
   const [loadingData, setLoadingData] = useState(true);
   const [searchParams] = useSearchParams();
-  const editId = searchParams.get("edit");
+  const editId = useMemo(() => parseUuid(searchParams.get("edit")), [searchParams]);
   /** Status when edit payload was loaded — used to offer "direct to returner" on final step. */
   const [editInitialStatus, setEditInitialStatus] = useState<string | null>(null);
   const [approvalHistoryEdit, setApprovalHistoryEdit] = useState<ApprovalHistoryEntry[]>([]);
@@ -492,6 +623,8 @@ export function CreateFieldFix({ onCancel, onSave }: CreateFieldFixProps) {
   const editHydratedCftRef = useRef<string | null>(null);
   /** Last CFT we successfully hydrated from master (avoids stale UI after A→B→A). */
   const lastHydratedCftRef = useRef<string | null>(null);
+  /** Latest master CFT payload for WSC subtext recompute (e.g. after VIN upload). */
+  const lastMasterForCftRef = useRef<{ country_ids?: string[] | null; wsc_codes?: unknown } | null>(null);
 
   useEffect(() => {
     api.masterCft
@@ -501,9 +634,21 @@ export function CreateFieldFix({ onCancel, onSave }: CreateFieldFixProps) {
   }, []);
 
   const effectiveFieldFixId = useMemo(() => {
-    const e = editId || formData.id;
-    return e ? String(e) : undefined;
+    return editId ?? parseUuid(formData.id) ?? undefined;
   }, [editId, formData.id]);
+
+  const { resolveDescription: resolvePartDescription } = useFieldFixPartDescriptions(formData.cftNumber);
+
+  const resolvePersistedPartDescription = useCallback(
+    (partNumber: string, description: string | null | undefined) => {
+      const raw = resolvePartDescription({
+        part_number: partNumber,
+        description: description ?? null,
+      });
+      return raw === "—" ? "" : raw;
+    },
+    [resolvePartDescription],
+  );
 
   useEffect(() => {
     setFormData((prev: Partial<FieldFixFormData>) => {
@@ -519,13 +664,14 @@ export function CreateFieldFix({ onCancel, onSave }: CreateFieldFixProps) {
         (Number(prev.partsCost) || 0) +
         (Number(prev.laborCost) || 0) +
         (Number(prev.nonOemPartsCost) || 0) +
-        (Number(prev.serviceCost) || 0);
+        (Number(prev.serviceCost) || 0) +
+        (prev.jimuhiCost != null ? Number(prev.jimuhiCost) || 0 : 0);
 
       const current = Number(prev.budgetAllocated) || 0;
       if (total === current) return prev;
       return { ...prev, budgetAllocated: total };
     });
-  }, [formData.partsCost, formData.laborCost, formData.nonOemPartsCost, formData.serviceCost]);
+  }, [formData.partsCost, formData.laborCost, formData.nonOemPartsCost, formData.serviceCost, formData.jimuhiCost]);
 
   const [parts, setParts] = useState<Part[]>([
     { id: "1", partNumber: "", description: "", quantity: 1, orderType: "FOC", isAlternative: false, sourceOfSupply: "" },
@@ -580,12 +726,34 @@ export function CreateFieldFix({ onCancel, onSave }: CreateFieldFixProps) {
     const uniqueVins = Array.from(new Map(allVins.map(item => [item.vin, item])).values());
     return uniqueVins;
   }, [vinRowsByStep]);
+
+  const vinDetailByVin = useMemo(() => {
+    const map = new Map<string, FalconPreviewVinDetail>();
+    workProcedures.forEach((proc) => {
+      const stepKey = `step-${proc.id}`;
+      const rows = vinRowsByStep[stepKey] || [];
+      rows.forEach((r: any) => {
+        const vin = String(r?.vin || "").trim().toUpperCase();
+        if (!vin) return;
+        map.set(vin, {
+          vin,
+          countryCode: r?.countryCode ?? null,
+          countryName: r?.country ?? null,
+          country: r?.country ?? null,
+        });
+      });
+    });
+    return map;
+  }, [workProcedures, vinRowsByStep]);
+
   const [additionalDocuments, setAdditionalDocuments] = useState<File[]>([]);
   /** First created field fix id after technical docs were uploaded to blob (for authenticated preview/download). */
   const [technicalDocsFieldFixId, setTechnicalDocsFieldFixId] = useState<string | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewType, setPreviewType] = useState<"cover_letter" | "work_order" | "vin_list" | "uploaded_file">("cover_letter");
   const [previewFile, setPreviewFile] = useState<File | null>(null);
+  const [generatingDocuments, setGeneratingDocuments] = useState(false);
+  const [previewRefreshKey, setPreviewRefreshKey] = useState(0);
   const [vinModalOpen, setVinModalOpen] = useState(false);
   const [vinPage, setVinPage] = useState(1);
   const [vinSearchQuery, setVinSearchQuery] = useState("");
@@ -605,12 +773,17 @@ export function CreateFieldFix({ onCancel, onSave }: CreateFieldFixProps) {
   const [falconPreviewLoading, setFalconPreviewLoading] = useState(false);
   const [falconPreviewError, setFalconPreviewError] = useState<string | null>(null);
   const [falconPreviewRows, setFalconPreviewRows] = useState<any[]>([]);
+  const [expandedPreviewRows, setExpandedPreviewRows] = useState<Set<number>>(new Set());
+  const [falconPreviewVinPages, setFalconPreviewVinPages] = useState<Record<number, number>>({});
+  const [falconSyncSuccessMessage, setFalconSyncSuccessMessage] = useState<string | null>(null);
   const [dzsConfirmSyncOpen, setDzsConfirmSyncOpen] = useState(false);
+  const [falconConfirmError, setFalconConfirmError] = useState<string | null>(null);
   const [kitPartsPreviewOpen, setKitPartsPreviewOpen] = useState(false);
   const [kitPartsPage, setKitPartsPage] = useState(1);
   const [wscExpanded, setWscExpanded] = useState(false);
   const KIT_PARTS_PER_PAGE = 10;
   const VINS_PER_PAGE = 10;
+  const FALCON_PREVIEW_VINS_PER_PAGE = 10;
 
   /** Consolidated unique VIN rows (sorted) for validation modal — same list as `vinRows`, with format flag. */
   const consolidatedVinDisplayRows = useMemo(() => {
@@ -719,8 +892,6 @@ export function CreateFieldFix({ onCancel, onSave }: CreateFieldFixProps) {
     }
   }, [vinPage, vinTotalPages]);
 
-  const requireProcedurePartNumber = procedurePartOptions.length > 0;
-
   const validateStepForNext = useCallback(
     (currentStep: number): boolean => {
       let next: CreateFieldFixStepErrors = {};
@@ -730,14 +901,13 @@ export function CreateFieldFix({ onCancel, onSave }: CreateFieldFixProps) {
           formData,
           workProcedures,
           vinRowsByStep,
-          requireProcedurePartNumber,
           partsNotApplicable,
         );
       else if (currentStep === 3) next = validateCreateFieldFixStep3(vinRows, vinValidation);
       setStepFieldErrors(next);
       return Object.keys(next).length === 0;
     },
-    [formData, workProcedures, vinRowsByStep, vinRows, vinValidation, requireProcedurePartNumber]
+    [formData, workProcedures, vinRowsByStep, vinRows, vinValidation, partsNotApplicable]
   );
 
   const handleNextStep = useCallback(() => {
@@ -762,9 +932,111 @@ export function CreateFieldFix({ onCancel, onSave }: CreateFieldFixProps) {
     });
   }, [formData.wscCodes]);
 
-  const [isValidatingVins, setIsValidatingVins] = useState(false);
+  const [isValidatingVinsDemo, setIsValidatingVinsDemo] = useState(false);
+  const [isValidatingVinsFalcon, setIsValidatingVinsFalcon] = useState(false);
+  const [falconFieldFixCode, setFalconFieldFixCode] = useState<string | null>(null);
+  const [falconSyncStatus, setFalconSyncStatus] = useState<string | null>(null);
+  const [falconSynced, setFalconSynced] = useState<boolean | null>(null);
+  const [falconApiConfigured, setFalconApiConfigured] = useState<boolean | null>(null);
 
-  const handleValidateVinList = async () => {
+  useEffect(() => {
+    let cancelled = false;
+    api.fieldFixes
+      .getFalconConfig()
+      .then((cfg) => {
+        if (!cancelled) setFalconApiConfigured(Boolean(cfg?.falcon_api_configured));
+      })
+      .catch(() => {
+        if (!cancelled) setFalconApiConfigured(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const storedFalconFieldFixCodes =
+    falconFieldFixCode ||
+    (formData as { falcon_field_fix_code?: string }).falcon_field_fix_code ||
+    "";
+
+  const falconAlreadySynced = Boolean(String(storedFalconFieldFixCodes).trim());
+
+  const falconVinSyncEligible = isFalconSyncedForVinValidate({
+    falconFieldFixCode: storedFalconFieldFixCodes,
+    falconSyncStatus,
+    falconSynced,
+  });
+
+  const falconVinValidateReady = Boolean(
+    effectiveFieldFixId &&
+      String(storedFalconFieldFixCodes).trim() &&
+      falconVinSyncEligible &&
+      falconApiConfigured === true
+  );
+
+  const falconVinValidateDisabledReason = useMemo(() => {
+    if (falconApiConfigured === false) return t("fieldFix.falconValidateRequiresConfig");
+    if (!effectiveFieldFixId) return t("fieldFix.falconValidateRequiresSave");
+    if (!String(storedFalconFieldFixCodes).trim() || !falconVinSyncEligible) {
+      return t("fieldFix.falconValidateRequiresSync");
+    }
+    return undefined;
+  }, [
+    falconApiConfigured,
+    effectiveFieldFixId,
+    storedFalconFieldFixCodes,
+    falconVinSyncEligible,
+    t,
+  ]);
+
+  const applyVinValidationToRows = (
+    vinMetadata: Record<string, any>,
+    nextValidation: {
+      validated: true;
+      invalid: string[];
+      summary: VinValidationSummary;
+      validatedAt: string;
+    }
+  ) => {
+    setVinRowsByStep((prev) => {
+      const next = { ...prev };
+      Object.keys(next).forEach((stepKey) => {
+        next[stepKey] = next[stepKey].map((row) => {
+          const v = String(row.vin || "").trim().toUpperCase();
+          const meta = vinMetadata[v];
+          if (meta) {
+            return {
+              ...row,
+              country: meta.country || row.country,
+              country_id: meta.country_id || row.country_id,
+              region_id: meta.region_id || row.region_id,
+              type: meta.type || row.type,
+              production_date: meta.production_date || row.production_date,
+            };
+          }
+          return row;
+        });
+      });
+      return next;
+    });
+    setVinValidation(nextValidation);
+    setVinListDirty(false);
+  };
+
+  const persistVinValidationIfSaved = async (nextValidation: typeof vinValidation) => {
+    const ffId = effectiveFieldFixId;
+    if (ffId) {
+      try {
+        await api.fieldFixes.patchVinValidation(String(ffId), {
+          vin_validation_state: nextValidation,
+        });
+      } catch (patchErr) {
+        console.error("Persist VIN validation failed:", patchErr);
+      }
+    }
+  };
+
+  const collectVinListForValidation = () => {
     let totalEntries = 0;
     Object.values(vinRowsByStep).forEach((rows) => {
       if (Array.isArray(rows)) {
@@ -773,25 +1045,26 @@ export function CreateFieldFix({ onCancel, onSave }: CreateFieldFixProps) {
         });
       }
     });
-
     const uniqueVinStrings = Array.from(
       new Set(
         (vinRows || [])
-          .map((r: any) => String(r?.vin || "").trim().toUpperCase())
+          .map((r: { vin?: string }) => String(r?.vin || "").trim().toUpperCase())
           .filter((v: string) => v.length > 0)
       )
     );
-
     const invalid = uniqueVinStrings.filter((v: string) => !VIN_FORMAT_REGEX.test(v));
-    const validFormatCount = uniqueVinStrings.length - invalid.length;
     const duplicatesMerged = Math.max(0, totalEntries - uniqueVinStrings.length);
+    const validForApi = uniqueVinStrings.filter((v: string) => VIN_FORMAT_REGEX.test(v));
+    return { totalEntries, uniqueVinStrings, invalid, duplicatesMerged, validForApi };
+  };
 
-    setIsValidatingVins(true);
+  const handleDemoValidateVinList = async () => {
+    const { totalEntries, uniqueVinStrings, invalid, duplicatesMerged, validForApi } =
+      collectVinListForValidation();
+
+    setIsValidatingVinsDemo(true);
     try {
-      // 1. Fetch metadata from backend for valid formats
-      const validForApi = uniqueVinStrings.filter((v: string) => VIN_FORMAT_REGEX.test(v));
-      let vinMetadata: Record<string, any> = {};
-
+      const vinMetadata: Record<string, any> = {};
       if (validForApi.length > 0) {
         const response = await api.vins.validate(validForApi);
         if (response && Array.isArray(response.valid)) {
@@ -807,30 +1080,6 @@ export function CreateFieldFix({ onCancel, onSave }: CreateFieldFixProps) {
         }
       }
 
-      // 2. Merge metadata back into vinRowsByStep
-      setVinRowsByStep((prev) => {
-        const next = { ...prev };
-        Object.keys(next).forEach((stepKey) => {
-          next[stepKey] = next[stepKey].map((row) => {
-            const v = String(row.vin || "").trim().toUpperCase();
-            const meta = vinMetadata[v];
-            if (meta) {
-              return {
-                ...row,
-                country: meta.country || row.country,
-                country_id: meta.country_id || row.country_id,
-                region_id: meta.region_id || row.region_id,
-                type: meta.type || row.type,
-                production_date: meta.production_date || row.production_date,
-              };
-            }
-            return row;
-          });
-        });
-        return next;
-      });
-
-      // 3. Update validation state
       const validatedAt = new Date().toISOString();
       const nextValidation = {
         validated: true as const,
@@ -838,25 +1087,14 @@ export function CreateFieldFix({ onCancel, onSave }: CreateFieldFixProps) {
         summary: {
           totalEntries,
           uniqueVins: uniqueVinStrings.length,
-          validFormatCount,
+          validFormatCount: Math.max(0, uniqueVinStrings.length - invalid.length),
           invalidFormatCount: invalid.length,
           duplicatesMerged,
         },
         validatedAt,
       };
-      setVinValidation(nextValidation);
-      setVinListDirty(false);
-
-      const ffId = editId || formData.id;
-      if (ffId) {
-        try {
-          await api.fieldFixes.patchVinValidation(String(ffId), {
-            vin_validation_state: nextValidation,
-          });
-        } catch (patchErr) {
-          console.error("Persist VIN validation failed:", patchErr);
-        }
-      }
+      applyVinValidationToRows(vinMetadata, nextValidation);
+      await persistVinValidationIfSaved(nextValidation);
 
       setVinSearchQuery("");
       setVinDateRange({});
@@ -868,7 +1106,95 @@ export function CreateFieldFix({ onCancel, onSave }: CreateFieldFixProps) {
       console.error("VIN validation failed:", err);
       toast.error(i18n.t("fieldFix.toastVinValidateFailed"));
     } finally {
-      setIsValidatingVins(false);
+      setIsValidatingVinsDemo(false);
+    }
+  };
+
+  const handleFalconValidateVinList = async () => {
+    const ffId = editId || formData.id;
+    if (!ffId) {
+      toast.error(t("fieldFix.falconValidateRequiresSave"));
+      return;
+    }
+    if (falconApiConfigured === false) {
+      toast.error(t("fieldFix.falconValidateRequiresConfig"));
+      return;
+    }
+    if (!falconVinValidateReady) {
+      toast.error(falconVinValidateDisabledReason || t("fieldFix.falconValidateRequiresSync"));
+      return;
+    }
+
+    const { totalEntries, uniqueVinStrings, invalid, duplicatesMerged, validForApi } =
+      collectVinListForValidation();
+
+    setIsValidatingVinsFalcon(true);
+    try {
+      const vinMetadata: Record<string, any> = {};
+      if (validForApi.length > 0) {
+        const response = await api.vins.validate(validForApi);
+        if (response && Array.isArray(response.valid)) {
+          response.valid.forEach((item) => {
+            vinMetadata[item.vin.toUpperCase()] = {
+              country: item.country_name,
+              country_id: item.country_id,
+              region_id: item.region_id,
+              type: item.model_name,
+              production_date: item.production_date,
+            };
+          });
+        }
+      }
+
+      let falconInvalid: string[] = [];
+      const falcon = await api.fieldFixes.validateFalconVins({
+        chassisNumbers: validForApi,
+        fieldFixId: String(ffId),
+      });
+      if (Array.isArray(falcon.warnings) && falcon.warnings.length > 0) {
+        toast.warning(t("fieldFix.falconValidatePartialWarning"));
+      }
+      const failed = Array.isArray(falcon.failedVins) ? falcon.failedVins : [];
+      falconInvalid = failed
+        .map((row) =>
+          typeof row === "string"
+            ? row
+            : String((row as { chassisNumber?: string })?.chassisNumber || "")
+        )
+        .map((v) => v.trim().toUpperCase())
+        .filter(Boolean);
+
+      const allInvalid = Array.from(
+        new Set([...invalid, ...falconInvalid].map((v) => v.trim().toUpperCase()).filter(Boolean))
+      );
+      const validatedAt = new Date().toISOString();
+      const nextValidation = {
+        validated: true as const,
+        invalid: allInvalid,
+        summary: {
+          totalEntries,
+          uniqueVins: uniqueVinStrings.length,
+          validFormatCount: Math.max(0, uniqueVinStrings.length - allInvalid.length),
+          invalidFormatCount: allInvalid.length,
+          duplicatesMerged,
+        },
+        validatedAt,
+      };
+      applyVinValidationToRows(vinMetadata, nextValidation);
+      await persistVinValidationIfSaved(nextValidation);
+
+      setVinSearchQuery("");
+      setVinDateRange({});
+      setIsVinDatePopoverOpen(false);
+      setVinShowInvalidOnly(false);
+      setVinPage(1);
+      setVinModalOpen(true);
+    } catch (err) {
+      console.error("Falcon VIN validation failed:", err);
+      const msg = err instanceof Error ? err.message : i18n.t("fieldFix.toastVinValidateFailed");
+      toast.error(msg);
+    } finally {
+      setIsValidatingVinsFalcon(false);
     }
   };
 
@@ -955,9 +1281,8 @@ export function CreateFieldFix({ onCancel, onSave }: CreateFieldFixProps) {
       return;
     }
     try {
-      const blob = await api.fieldFixes.downloadValidatedVinsExportBlob(fid);
       const suffix = (formData.cftNumber || "field-fix").replace(/[^a-z0-9-_]+/gi, "_");
-      triggerBlobDownload(blob, `${suffix}_validated_vins.csv`);
+      await api.fieldFixes.downloadValidatedVinsExportToFile(fid, `${suffix}_validated_vins.csv`);
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : "Could not download export.";
       toast.error(msg);
@@ -1044,7 +1369,10 @@ export function CreateFieldFix({ onCancel, onSave }: CreateFieldFixProps) {
     setFalconPreviewOpen(true);
     setFalconPreviewLoading(true);
     setFalconPreviewError(null);
+    setFalconSyncSuccessMessage(null);
     setFalconPreviewRows([]);
+    setExpandedPreviewRows(new Set());
+    setFalconPreviewVinPages({});
     try {
       const wscCodes = formData.wscCodes || [];
       const procedures = workProcedures.map(procedurePayloadForApi);
@@ -1061,27 +1389,86 @@ export function CreateFieldFix({ onCancel, onSave }: CreateFieldFixProps) {
       if (preview?.invalid_vins?.length) {
         setFalconPreviewError(`Invalid VINs: ${preview.invalid_vins.slice(0, 5).join(", ")}${preview.invalid_vins.length > 5 ? "..." : ""}`);
       } else if (preview?.unmapped_vins?.length) {
-        setFalconPreviewError(`Unmapped VINs: ${preview.unmapped_vins.slice(0, 5).join(", ")}${preview.unmapped_vins.length > 5 ? "..." : ""}`);
+        setFalconPreviewError(
+          formatUnmappedVinPreview(preview.unmapped_vin_details, preview.unmapped_vins)
+        );
       } else {
-        setFalconPreviewRows(preview?.preview_rows || []);
+        const enrichedRows = enrichFalconPreviewRowsWithVins(
+          preview?.preview_rows || [],
+          wscCodes,
+          workProcedures,
+          vinDetailByProcedure,
+          countries
+        );
+        setFalconPreviewRows(enrichedRows);
+      }
+      if (typeof preview?.falcon_api_configured === "boolean") {
+        setFalconApiConfigured(preview.falcon_api_configured);
       }
     } catch (e: any) {
       setFalconPreviewError(e?.message || "Failed to load Falcon preview");
     } finally {
       setFalconPreviewLoading(false);
     }
-  }, [formData.wscCodes, workProcedures, getVinByProcedure, getVinDetailByProcedure]);
+  }, [formData.wscCodes, workProcedures, getVinByProcedure, getVinDetailByProcedure, countries]);
+
+  const applyFalconSyncFieldFixState = useCallback((syncRes: any) => {
+    const firstFf = syncRes?.fieldFixes?.[0];
+    if (firstFf?.id) {
+      setFormData((prev) => ({ ...prev, id: firstFf.id }));
+    }
+    if (firstFf?.falcon_field_fix_code) {
+      setFalconFieldFixCode(firstFf.falcon_field_fix_code);
+      setFormData((prev) => ({ ...prev, falcon_field_fix_code: firstFf.falcon_field_fix_code }));
+    }
+    if (firstFf) {
+      setFalconSyncStatus(firstFf.falcon_sync_status ?? null);
+      setFalconSynced(firstFf.falcon_synced ?? null);
+    }
+    if (typeof syncRes?.falcon_api_configured === "boolean") {
+      setFalconApiConfigured(syncRes.falcon_api_configured);
+    }
+  }, []);
+
+  const resolveFalconSyncFailureMessage = useCallback((syncRes: any): string => {
+    const syncRows = syncRes?.falcon_sync?.[0]?.rows;
+    if (Array.isArray(syncRows) && syncRows.length) {
+      const failedRows = syncRows.filter((r: any) => r?.status === "failed");
+      if (failedRows.length) {
+        return failedRows
+          .map(
+            (r: any) =>
+              `${r.field_fix_code || r.wsc_code}: ${(r.errors || []).join("; ")}`
+          )
+          .slice(0, 5)
+          .join("; ");
+      }
+    }
+    if (Array.isArray(syncRes?.falcon_errors) && syncRes.falcon_errors.length) {
+      return syncRes.falcon_errors.slice(0, 5).join("; ");
+    }
+    return String(syncRes?.falcon_error || syncRes?.message || "Falcon sync failed");
+  }, []);
 
   const handleConfirmFalconSync = useCallback(async () => {
     setFalconPreviewLoading(true);
     setFalconPreviewError(null);
+    setFalconConfirmError(null);
     try {
+      const acct = String(formData.mftbcAccountingOrder || "").trim();
+      if (!acct) {
+        const msg = t("fieldFix.falconAccountingOrderRequired");
+        setFalconConfirmError(msg);
+        setFalconPreviewError(msg);
+        return;
+      }
+
       const wscCodes = formData.wscCodes || [];
       const procedures = workProcedures.map(procedurePayloadForApi);
       const vinByProcedure = getVinByProcedure();
       const vinDetailByProcedure = getVinDetailByProcedure();
 
-      await api.fieldFixes.syncFalcon({
+      const syncResult = await api.fieldFixes.syncFalconWithResult({
         ...formData,
         wscCodes,
         procedures,
@@ -1092,16 +1479,56 @@ export function CreateFieldFix({ onCancel, onSave }: CreateFieldFixProps) {
         laborCost: Number(formData.laborCost) || 0,
         serviceCost: Number(formData.serviceCost) || 0,
         nonOemPartsCost: Number(formData.nonOemPartsCost) || 0,
+        jimuhiCost: formData.jimuhiCost != null ? Number(formData.jimuhiCost) : null,
       });
+      const syncRes = syncResult.data;
 
-      setFalconPreviewOpen(false);
+      if (!syncResult.ok) {
+        applyFalconSyncFieldFixState(syncRes);
+        const detail = resolveFalconSyncFailureMessage(syncRes);
+        setFalconConfirmError(detail);
+        setFalconPreviewError(detail);
+        toast.error("Falcon sync failed", {
+          description:
+            syncRes?.fieldFixes?.[0]?.id
+              ? `${syncRes?.message || "Field fix saved locally."} ${detail}`
+              : detail,
+        });
+        setDzsConfirmSyncOpen(false);
+        return;
+      }
+
+      applyFalconSyncFieldFixState(syncRes);
+
+      const partial = syncRes?.falcon_sync?.[0]?.falcon?.status === "partial";
+      const successMsg = syncRes?.message || t("fieldFix.falconSyncSuccessHint");
+      setFalconSyncSuccessMessage(successMsg);
+      toast.success(syncRes?.message || "Field fix synced to Falcon", {
+        description: partial
+          ? t("fieldFix.falconPartialSyncHint", {
+              defaultValue: "Some preview rows failed; see details on the field fix.",
+            })
+          : undefined,
+      });
       setDzsConfirmSyncOpen(false);
     } catch (e: any) {
-      setFalconPreviewError(e?.message || "Falcon sync failed");
+      const message = e?.message || "Falcon sync failed";
+      setFalconConfirmError(message);
+      setFalconPreviewError(message);
+      toast.error(message);
+      setDzsConfirmSyncOpen(false);
     } finally {
       setFalconPreviewLoading(false);
     }
-  }, [formData, workProcedures, getVinByProcedure, getVinDetailByProcedure]);
+  }, [
+    formData,
+    workProcedures,
+    getVinByProcedure,
+    getVinDetailByProcedure,
+    t,
+    applyFalconSyncFieldFixState,
+    resolveFalconSyncFailureMessage,
+  ]);
 
 
   async function fetchCftList() {
@@ -1221,17 +1648,24 @@ export function CreateFieldFix({ onCancel, onSave }: CreateFieldFixProps) {
           (db as DBFieldFix).vehicle_model_category ||
           "Truck";
 
+        setFalconFieldFixCode(db.falcon_field_fix_code || null);
+        setFalconSyncStatus(db.falcon_sync_status ?? null);
+        setFalconSynced(db.falcon_synced ?? null);
+
         setFormData({
           id: db.id,
           name: db.name,
-          campaignType: db.campaign_type === "Fix Before Registration" ? "FBR" : (db.campaign_type === "Recall" ? "Recall" : "Service"),
+          campaignType: campaignTypeToUi(db.campaign_type),
           severity: db.severity,
           cftNumber: db.cft_number || "",
+          ffQmCodeNumber: db.ff_qm_code_number || "",
           cftTeam: db.cft_type || "",
           partsCost: Number(db.planned_oem_parts_cost) || 0,
           laborCost: Number(db.planned_labour_cost) || 0,
           nonOemPartsCost: Number(db.planned_non_oem_cost) || 0,
           serviceCost: Number(db.planned_services_cost) || 0,
+          jimuhiCost:
+            db.planned_jimuhi_cost != null ? Number(db.planned_jimuhi_cost) : null,
           budgetAllocated: Number(db.budget_allocated) || 0,
           description: db.work_description || "",
           qmReleaseDate: fmtDate(db.qm_release_date),
@@ -1258,7 +1692,7 @@ export function CreateFieldFix({ onCancel, onSave }: CreateFieldFixProps) {
         try {
           const savedParts = await api.parts.getByFieldFix(String(db.id));
           const groups = groupPartsIntoKitGroups(Array.isArray(savedParts) ? savedParts : []);
-          const kitParts: KitPart[] = groups.map((g, i) => ({
+          let kitParts: KitPart[] = groups.map((g, i) => ({
             id: g.kit.id || String(Date.now() + i),
             orderType: (g.kit.order_type as "FOC" | "Billable") || "FOC",
             kitPartNumber: g.kit.part_number,
@@ -1275,6 +1709,19 @@ export function CreateFieldFix({ onCancel, onSave }: CreateFieldFixProps) {
             isExpanded: false,
             isManual: false,
           }));
+          const cftKey = String(db.cft_number || "").trim();
+          if (cftKey) {
+            try {
+              const master = await api.masterCft.getByCftNumber(cftKey);
+              if (master) {
+                lastMasterForCftRef.current = master;
+                const fromMaster = parseKitPartsFromMaster(master);
+                kitParts = mergeKitPartsDescriptionsFromMaster(kitParts, fromMaster);
+              }
+            } catch {
+              /* optional */
+            }
+          }
           setFormData((prev) => ({ ...prev, kitParts }));
           kitsHydratedFromDbRef.current = kitParts.length > 0;
         } catch {
@@ -1408,8 +1855,7 @@ export function CreateFieldFix({ onCancel, onSave }: CreateFieldFixProps) {
     if (formData.name && formData.name.length > 3) {
       const timer = setTimeout(async () => {
         try {
-          const { exists } = await api.fieldFixes.checkNameExists(formData.name || "");
-          console.log(`Name exists: ${exists}`);
+          await api.fieldFixes.checkNameExists(formData.name || "");
         } catch (error) {
           console.error("Duplicate check failed:", error);
         }
@@ -1424,20 +1870,15 @@ export function CreateFieldFix({ onCancel, onSave }: CreateFieldFixProps) {
     }
   }, [formData.aggregateId]);
 
-  /** Enrich WSC rows with country subtext from master + countries list. */
-  const enrichWscCodesFromMaster = useCallback(
-    (wscCodesArr: WscCode[], master: { country_ids?: string[] | null }) =>
-      wscCodesArr.map((w) => {
-        if (w.region_id && master.country_ids && Array.isArray(master.country_ids)) {
-          const matchingCountries = countries
-            .filter((c: Country) => c.region_id === w.region_id && master.country_ids!.includes(c.id))
-            .map((c: Country) => c.name)
-            .join(", ");
-          return { ...w, subtext: matchingCountries };
-        }
-        return w;
-      }),
-    [countries],
+  /** Bucket-aware WSC subtext (Code Gen parity); Others country list only after VIN upload. */
+  const enrichWscDisplay = useCallback(
+    (wscCodesArr: WscCode[], master: { country_ids?: string[] | null; wsc_codes?: unknown }) =>
+      enrichWscCodesForDisplay(wscCodesArr, master, {
+        countries,
+        displayWscBuckets,
+        vinRows,
+      }) as WscCode[],
+    [countries, displayWscBuckets, vinRows],
   );
 
   const parseKitPartsFromMaster = useCallback(
@@ -1500,7 +1941,8 @@ export function CreateFieldFix({ onCancel, onSave }: CreateFieldFixProps) {
             ? JSON.parse(master.wsc_codes)
             : master.wsc_codes
           : [];
-        const enrichedWscCodes = enrichWscCodesFromMaster(
+        lastMasterForCftRef.current = master;
+        const enrichedWscCodes = enrichWscDisplay(
           Array.isArray(wscCodesArr) ? wscCodesArr : [],
           master,
         );
@@ -1539,6 +1981,7 @@ export function CreateFieldFix({ onCancel, onSave }: CreateFieldFixProps) {
               isExpanded: false,
               isManual: false,
             }));
+            dbKitParts = mergeKitPartsDescriptionsFromMaster(dbKitParts, partsArr);
           } catch {
             dbKitParts = null;
           }
@@ -1589,36 +2032,117 @@ export function CreateFieldFix({ onCancel, onSave }: CreateFieldFixProps) {
 
     const timer = setTimeout(fetchMasterDataForCft, 100);
     return () => clearTimeout(timer);
-  }, [formData.cftNumber, vehicleModels, enrichWscCodesFromMaster, parseKitPartsFromMaster, editId]);
+  }, [formData.cftNumber, vehicleModels, enrichWscDisplay, parseKitPartsFromMaster, editId]);
 
-  /** Re-enrich WSC subtext when countries load after CFT hydration (no kit overwrite). */
+  /** When material master loads after CFT kits, re-merge master ids/text then fill empty descriptions. */
+  useEffect(() => {
+    if (!materialDescriptions.length || !formData.kitParts?.length) return;
+    const master = lastMasterForCftRef.current;
+    const cftKey = String(formData.cftNumber || "").trim();
+
+    setFormData((prev) => {
+      let kitParts = prev.kitParts || [];
+      let changed = false;
+      if (master && cftKey) {
+        const fromMaster = parseKitPartsFromMaster(master);
+        const merged = mergeKitPartsDescriptionsFromMaster(kitParts, fromMaster);
+        if (JSON.stringify(merged) !== JSON.stringify(kitParts)) changed = true;
+        kitParts = merged;
+      }
+
+      const nextKitParts = kitParts.map((kp) => {
+        const displayEn = getKitPartDisplayDescription(
+          kp as unknown as Record<string, unknown>,
+          materialDescriptions,
+        );
+        const displayJa = getKitPartDisplayJapanese(
+          kp as unknown as Record<string, unknown>,
+          materialDescriptions,
+        );
+        const descriptionEN =
+          String(kp.descriptionEN || "").trim() ||
+          (displayEn === "—" ? "" : displayEn);
+        const descriptionJAP =
+          String(kp.descriptionJAP || "").trim() || displayJa;
+        const childParts = (kp.childParts || []).map((child) => {
+          const cd = getKitPartDisplayDescription(
+            child as unknown as Record<string, unknown>,
+            materialDescriptions,
+          );
+          const description =
+            String(child.description || "").trim() || (cd === "—" ? "" : cd);
+          if (description !== (child.description || "")) changed = true;
+          return { ...child, description };
+        });
+        if (
+          descriptionEN !== (kp.descriptionEN || "") ||
+          descriptionJAP !== (kp.descriptionJAP || "")
+        ) {
+          changed = true;
+        }
+        return { ...kp, descriptionEN, descriptionJAP, childParts };
+      });
+      if (!changed) return prev;
+      return { ...prev, kitParts: nextKitParts };
+    });
+  }, [materialDescriptions, formData.cftNumber, parseKitPartsFromMaster]);
+
+  /** Re-enrich WSC subtext when countries/buckets load after CFT hydration (no kit overwrite). */
   useEffect(() => {
     const cftKey = String(formData.cftNumber || "").trim();
-    if (!cftKey || !formData.wscCodes?.length || countries.length === 0) return;
+    if (!cftKey || !formData.wscCodes?.length || countries.length === 0 || displayWscBuckets.length === 0) {
+      return;
+    }
     if (lastHydratedCftRef.current !== cftKey) return;
 
     void (async () => {
       try {
         const master = await api.masterCft.getByCftNumber(cftKey);
         if (!master?.wsc_codes) return;
+        lastMasterForCftRef.current = master;
         const wscCodesArr: WscCode[] =
           typeof master.wsc_codes === "string" ? JSON.parse(master.wsc_codes) : master.wsc_codes;
-        const enriched = enrichWscCodesFromMaster(Array.isArray(wscCodesArr) ? wscCodesArr : [], master);
+        const enriched = enrichWscDisplay(Array.isArray(wscCodesArr) ? wscCodesArr : [], master);
         setFormData((prev) => ({ ...prev, wscCodes: enriched }));
       } catch {
         /* optional */
       }
     })();
-  }, [countries, formData.cftNumber, enrichWscCodesFromMaster]);
+  }, [countries, displayWscBuckets, formData.cftNumber, enrichWscDisplay]);
 
-  // Sync parts state whenever kitParts changes
+  /** Recompute WSC subtext when VIN list changes (Others country list after upload). */
+  useEffect(() => {
+    const cftKey = String(formData.cftNumber || "").trim();
+    const master = lastMasterForCftRef.current;
+    if (!cftKey || !master?.wsc_codes || countries.length === 0 || displayWscBuckets.length === 0) {
+      return;
+    }
+    if (lastHydratedCftRef.current !== cftKey) return;
+
+    const wscCodesArr: WscCode[] =
+      typeof master.wsc_codes === "string" ? JSON.parse(master.wsc_codes) : (master.wsc_codes as WscCode[]);
+    if (!Array.isArray(wscCodesArr) || wscCodesArr.length === 0) return;
+
+    const enriched = enrichWscDisplay(wscCodesArr, master);
+    setFormData((prev) => {
+      const prevSub = (prev.wscCodes || []).map((w) => w.subtext).join("|");
+      const nextSub = enriched.map((w) => w.subtext).join("|");
+      if (prevSub === nextSub) return prev;
+      return { ...prev, wscCodes: enriched };
+    });
+  }, [vinRows, countries, displayWscBuckets, formData.cftNumber, enrichWscDisplay]);
+
+  // Sync parts state whenever kitParts changes (resolve descriptions for save)
   useEffect(() => {
     if (formData.kitParts && formData.kitParts.length > 0) {
       const flatParts: Part[] = formData.kitParts.flatMap((kitPart: KitPart, kitIndex: number) => {
+        const kitDescription =
+          String(kitPart.descriptionEN || "").trim() ||
+          resolvePersistedPartDescription(kitPart.kitPartNumber, kitPart.descriptionEN);
         const mainPart: Part = {
           id: kitPart.id || String(Date.now() + kitIndex),
           partNumber: kitPart.kitPartNumber || "",
-          description: kitPart.descriptionEN || "",
+          description: kitDescription,
           descriptionJAP: kitPart.descriptionJAP || "",
           quantity: kitPart.noOfUnits || 1,
           orderType: kitPart.orderType || "FOC",
@@ -1629,7 +2153,9 @@ export function CreateFieldFix({ onCancel, onSave }: CreateFieldFixProps) {
         const childParts: Part[] = (kitPart.childParts || []).map((child: ChildPart, childIndex: number) => ({
           id: child.id || String(Date.now() + kitIndex * 100 + childIndex),
           partNumber: child.partNumber || "",
-          description: child.description || "",
+          description:
+            String(child.description || "").trim() ||
+            resolvePersistedPartDescription(child.partNumber, child.description),
           descriptionJAP: "",
           quantity: child.quantity || 1,
           orderType: "FOC" as const,
@@ -1643,7 +2169,7 @@ export function CreateFieldFix({ onCancel, onSave }: CreateFieldFixProps) {
       setParts(flatParts.length > 0 ? flatParts : [{ id: "1", partNumber: "", description: "", quantity: 1, orderType: "FOC", isAlternative: false, sourceOfSupply: "" }]);
       setPartsNotApplicable(false);
     }
-  }, [formData.kitParts]);
+  }, [formData.kitParts, resolvePersistedPartDescription]);
 
   const [isAddPartOpen, setIsAddPartOpen] = useState(false);
   const [newPart, setNewPart] = useState<Partial<KitPart>>({
@@ -1755,12 +2281,12 @@ export function CreateFieldFix({ onCancel, onSave }: CreateFieldFixProps) {
       }));
       setVinListDirty(true);
 
-      const ffId = editId || formData.id;
+      const ffId = effectiveFieldFixId;
       const stepNo = workProcedures.findIndex((p) => p.id === stepId) + 1;
       if (ffId && stepNo > 0) {
         void (async () => {
           try {
-            const res = await api.fieldFixes.uploadVinFileForStep(String(ffId), stepNo, file);
+            const res = await api.fieldFixes.uploadVinFileForStep(ffId, stepNo, file);
             setVinUploadMetaByStep((prev) => ({
               ...prev,
               [stepKey]: {
@@ -1821,6 +2347,13 @@ export function CreateFieldFix({ onCancel, onSave }: CreateFieldFixProps) {
       const countriesData = await api.master.getCountries();
       setCountries(countriesData);
 
+      try {
+        const bucketRows = await api.master.getWscMarketBuckets();
+        setDisplayWscBuckets(mergeWscBucketsFromApi(Array.isArray(bucketRows) ? bucketRows : []));
+      } catch {
+        setDisplayWscBuckets(mergeWscBucketsFromApi([]));
+      }
+
       const modelsData = await api.master.getVehicleModels();
       setVehicleModels(modelsData);
 
@@ -1845,8 +2378,12 @@ export function CreateFieldFix({ onCancel, onSave }: CreateFieldFixProps) {
   }
 
 
-  async function handleSubmit(asDraft: boolean, options?: { directToReturner?: boolean }) {
+  async function handleSubmit(
+    asDraft: boolean,
+    options?: { directToReturner?: boolean; /** Persist without navigating away (e.g. before document preview). */ silent?: boolean },
+  ) {
     const directToReturner = Boolean(options?.directToReturner);
+    const silent = Boolean(options?.silent);
     if (directToReturner) {
       if (!editId || (editInitialStatus !== "returned_to_creator" && editInitialStatus !== "returned")) {
         toast.error(i18n.t("fieldFix.toastDirectReleaseOnlyReturned"));
@@ -1859,7 +2396,23 @@ export function CreateFieldFix({ onCancel, onSave }: CreateFieldFixProps) {
     }
 
     try {
-      setFinalSubmitBusy(true);
+      if (!silent) {
+        setFinalSubmitBusy(true);
+      }
+
+      if (!asDraft && !directToReturner) {
+        try {
+          const profileSig = await api.signatures.getMyProfile();
+          if (!profileSig) {
+            toast.error(t("signatures.missingProfileSubmit"));
+            return false;
+          }
+        } catch {
+          toast.error(t("signatures.missingProfileSubmit"));
+          return false;
+        }
+      }
+
       const wscCodes = formData.wscCodes || [];
       const procedures = workProcedures.map(procedurePayloadForApi);
       const vinByProcedure = getVinByProcedure();
@@ -1880,7 +2433,7 @@ export function CreateFieldFix({ onCancel, onSave }: CreateFieldFixProps) {
         procedures,
         vinByProcedure,
         vinDetailByProcedure,
-        campaign_type: formData.campaignType as any,
+        campaign_type: campaignTypeToDb(formData.campaignType),
         severity: formData.severity as any,
         region_id: formData.regionId || null,
         vehicle_model_id: formData.vehicleModelId || null,
@@ -1905,6 +2458,7 @@ export function CreateFieldFix({ onCancel, onSave }: CreateFieldFixProps) {
         laborCost: Number(formData.laborCost) || 0,
         serviceCost: Number(formData.serviceCost) || 0,
         nonOemPartsCost: Number(formData.nonOemPartsCost) || 0,
+        jimuhiCost: formData.jimuhiCost != null ? Number(formData.jimuhiCost) : null,
         vehicle_scope_category: formData.vehicleCategory || null,
         treatment_of_parts: formData.treatmentOfParts?.trim() || null,
         ...(vinValidation.validated
@@ -1957,18 +2511,22 @@ export function CreateFieldFix({ onCancel, onSave }: CreateFieldFixProps) {
       if (!partsNotApplicable && parts.length > 0 && createdFieldFixes.length > 0) {
         const validParts = parts.filter((p: Part) => p.partNumber);
         if (validParts.length > 0) {
-          await Promise.all(createdFieldFixes.map((ff: any) => api.parts.createBulk(
-            ff.id,
-            validParts.map((p: Part) => ({
-              part_number: p.partNumber,
-              description: p.description,
-              description_jap: p.descriptionJAP || null,
-              quantity_per_vin: p.quantity,
-              order_type: p.orderType as any,
-              is_alternative: p.isAlternative,
-              source_of_supply: p.sourceOfSupply,
-            }))
-          )));
+          await Promise.all(
+            createdFieldFixes.map((ff: any) =>
+              api.parts.replaceForFieldFix(
+                ff.id,
+                validParts.map((p: Part) => ({
+                  part_number: p.partNumber,
+                  description: p.description,
+                  description_jap: p.descriptionJAP || null,
+                  quantity_per_vin: p.quantity,
+                  order_type: p.orderType as any,
+                  is_alternative: p.isAlternative,
+                  source_of_supply: p.sourceOfSupply,
+                }))
+              )
+            )
+          );
         }
       }
 
@@ -2029,16 +2587,20 @@ export function CreateFieldFix({ onCancel, onSave }: CreateFieldFixProps) {
         status: asDraft ? "draft" : (firstInsertedData?.status || "pending_fa_staff"),
       };
 
-      onSave(newFieldFix);
-      return true;
+      if (!silent) {
+        onSave(newFieldFix);
+      }
+      return firstInsertedData?.id ? String(firstInsertedData.id) : null;
     } catch (error) {
       console.error("Error creating field fix:", error);
       const msg =
         error instanceof Error ? error.message : "Failed to create or release field fix. Please try again.";
       toast.error(msg);
-      return false;
+      return null;
     } finally {
-      setFinalSubmitBusy(false);
+      if (!silent) {
+        setFinalSubmitBusy(false);
+      }
     }
   }
 
@@ -2099,6 +2661,83 @@ export function CreateFieldFix({ onCancel, onSave }: CreateFieldFixProps) {
 
   function getSelectedModelName() {
     return vehicleModels.find((m: VehicleModel) => m.id === formData.vehicleModelId)?.name || "";
+  }
+
+  function getSelectedModelCode() {
+    return vehicleModels.find((m: VehicleModel) => m.id === formData.vehicleModelId)?.model_code || "";
+  }
+
+  /** Persist cover-letter fields so server-side preview reflects unsaved form edits. */
+  const syncDocumentPreviewFields = useCallback(async (): Promise<boolean> => {
+    const ffId = effectiveFieldFixId;
+    if (!ffId) return true;
+    try {
+      await api.fieldFixes.update(ffId, {
+        manufacturer_key: (formData.manufacturerKey || "").trim() || null,
+        work_description: formData.description || null,
+        work_summary: formData.workSummary || null,
+        cft_number: formData.cftNumber || null,
+        cft_type: formData.cftTeam || null,
+        qm_release_date: formData.qmReleaseDate || null,
+        target_end_date: formData.targetEndDate || null,
+        mftbc_accounting_order: formData.mftbcAccountingOrder || null,
+        labor_hours: Number(formData.laborHours) || 0,
+        ff_qm_code_number: formData.ffQmCodeNumber || null,
+        name: formData.name || undefined,
+      });
+      return true;
+    } catch (err) {
+      console.error("Sync document preview fields failed:", err);
+      toast.error("Could not sync document fields before preview. Save as draft and try again.");
+      return false;
+    }
+  }, [effectiveFieldFixId, formData]);
+
+  const openDocumentPreview = useCallback(
+    async (type: "cover_letter" | "work_order" | "vin_list" | "uploaded_file") => {
+      if (type !== "uploaded_file") {
+        const ok = await syncDocumentPreviewFields();
+        if (!ok) return;
+      }
+      setPreviewType(type);
+      setPreviewOpen(true);
+    },
+    [syncDocumentPreviewFields],
+  );
+
+  async function generateDocumentAndPreview(
+    type: "cover_letter" | "work_order" | "vin_list",
+    options?: { openPreview?: boolean },
+  ) {
+    setGeneratingDocuments(true);
+    try {
+      let ffId = effectiveFieldFixId;
+      if (!ffId) {
+        const savedId = await handleSubmit(true, { silent: true });
+        ffId = parseUuid(savedId) ?? savedId ?? undefined;
+        if (!ffId) return false;
+      }
+
+      const ok = await syncDocumentPreviewFields();
+      if (!ok) return false;
+      await api.fieldFixes.generateDocuments(ffId, {
+        types: [type],
+        scope: "QM",
+        regenerate: false,
+      });
+      setPreviewRefreshKey((k) => k + 1);
+      setPreviewType(type);
+      if (options?.openPreview !== false) {
+        setPreviewOpen(true);
+      }
+      return true;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Could not generate documents.";
+      toast.error(msg);
+      return false;
+    } finally {
+      setGeneratingDocuments(false);
+    }
   }
 
   function getSelectedAggregateName() {
@@ -2386,7 +3025,7 @@ export function CreateFieldFix({ onCancel, onSave }: CreateFieldFixProps) {
               {/* Budget */}
               <div className="bg-white rounded-xl border border-slate-200 p-8 shadow-sm">
                 <h3 className="text-lg font-medium text-[#364153] mb-6 border-b border-gray-100 pb-4">{t("fieldFix.sectionBudget")}</h3>
-                <div className="grid grid-cols-4 gap-6">
+                <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-6">
                   <FormField label={t("fieldFix.labelPartsCost")} required error={stepFieldErrors.partsCost}>
                     <Input
                       type="number"
@@ -2424,6 +3063,22 @@ export function CreateFieldFix({ onCancel, onSave }: CreateFieldFixProps) {
                       placeholder={t("fieldFix.phServiceCost")}
                       value={formData.serviceCost ?? ""}
                       onChange={(e: ChangeEvent<HTMLInputElement>) => setFormData({ ...formData, serviceCost: parseFloat(e.target.value) || 0 })}
+                      className="std-input h-11"
+                    />
+                  </FormField>
+                  <FormField label={t("fieldFix.labelJimuhiCost")}>
+                    <Input
+                      type="number"
+                      min="0"
+                      placeholder={t("fieldFix.phJimuhiCost")}
+                      value={formData.jimuhiCost ?? ""}
+                      onChange={(e: ChangeEvent<HTMLInputElement>) => {
+                        const raw = e.target.value;
+                        setFormData({
+                          ...formData,
+                          jimuhiCost: raw === "" ? null : parseFloat(raw) || 0,
+                        });
+                      }}
                       className="std-input h-11"
                     />
                   </FormField>
@@ -2583,7 +3238,15 @@ export function CreateFieldFix({ onCancel, onSave }: CreateFieldFixProps) {
                                   </Button>
                                 </TableCell>
                                 <TableCell className="font-mono font-bold text-[11px] text-slate-700">{kitPart.kitPartNumber || "---"}</TableCell>
-                                <TableCell className="text-[11px] font-semibold text-slate-600">{kitPart.descriptionEN || "-"}</TableCell>
+                                <TableCell className="text-[11px] font-semibold text-slate-600">
+                                  {(() => {
+                                    const raw = resolvePartDescription({
+                                      part_number: kitPart.kitPartNumber,
+                                      description: kitPart.descriptionEN || null,
+                                    });
+                                    return raw === "—" ? "-" : raw;
+                                  })()}
+                                </TableCell>
                                 <TableCell className="text-[11px] font-bold text-slate-600">{kitPart.noOfUnits}</TableCell>
                                 <TableCell>
                                   <Badge className={cn("text-[9px] font-bold px-2.5 h-5 border-none ring-1 ring-inset uppercase",
@@ -2624,7 +3287,15 @@ export function CreateFieldFix({ onCancel, onSave }: CreateFieldFixProps) {
                                           {kitPart.childParts.map((child: ChildPart) => (
                                             <TableRow key={child.id} className="border-t border-red-50/50 h-9 hover:bg-red-50/20">
                                               <TableCell className="font-mono text-[10px] font-bold text-slate-500 pl-8">{child.partNumber}</TableCell>
-                                              <TableCell className="text-[10px] font-semibold text-slate-500">{child.description}</TableCell>
+                                              <TableCell className="text-[10px] font-semibold text-slate-500">
+                                                {(() => {
+                                                  const raw = resolvePartDescription({
+                                                    part_number: child.partNumber,
+                                                    description: child.description || null,
+                                                  });
+                                                  return raw === "—" ? "-" : raw;
+                                                })()}
+                                              </TableCell>
                                               <TableCell className="text-right pr-8 text-[10px] font-black text-slate-600">{child.quantity}</TableCell>
                                             </TableRow>
                                           ))}
@@ -2843,7 +3514,7 @@ export function CreateFieldFix({ onCancel, onSave }: CreateFieldFixProps) {
                                 </div>
                                 <div className="space-y-1.5">
                                   <Label className="text-xs text-slate-700">
-                                    {t("fieldFix.labelPartNumber")} <span className="text-red-500">*</span>
+                                    {t("fieldFix.labelPartNumber")}
                                   </Label>
                                   <WorkProcedurePartMultiSelect
                                     options={procedurePartOptions}
@@ -2922,10 +3593,10 @@ export function CreateFieldFix({ onCancel, onSave }: CreateFieldFixProps) {
                       <Button
                         variant="ghost"
                         className="create-field-fix-next-button"
-                        onClick={handleValidateVinList}
-                        disabled={isValidatingVins}
+                        onClick={handleDemoValidateVinList}
+                        disabled={isValidatingVinsDemo || isValidatingVinsFalcon}
                       >
-                        {isValidatingVins ? (
+                        {isValidatingVinsDemo ? (
                           <>
                             <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                             {t("fieldFix.validating")}
@@ -2933,7 +3604,28 @@ export function CreateFieldFix({ onCancel, onSave }: CreateFieldFixProps) {
                         ) : vinValidation.validated && vinListDirty ? (
                           t("fieldFix.revalidateVins")
                         ) : (
-                          t("fieldFix.validateVinList")
+                          t("fieldFix.validateVinListDemo")
+                        )}
+                      </Button>
+                      <Button
+                        variant="outline"
+                        className="h-10 border-slate-300 px-6 font-semibold text-slate-700 hover:bg-slate-50"
+                        onClick={handleFalconValidateVinList}
+                        disabled={
+                          isValidatingVinsFalcon ||
+                          isValidatingVinsDemo ||
+                          falconApiConfigured === null ||
+                          !falconVinValidateReady
+                        }
+                        title={falconVinValidateDisabledReason}
+                      >
+                        {isValidatingVinsFalcon ? (
+                          <>
+                            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                            {t("fieldFix.validating")}
+                          </>
+                        ) : (
+                          t("fieldFix.validateVinListFalcon")
                         )}
                       </Button>
                       {vinValidation.validated && (
@@ -3052,13 +3744,19 @@ export function CreateFieldFix({ onCancel, onSave }: CreateFieldFixProps) {
                       <Button
                         variant="ghost"
                         className="create-field-fix-next-button"
+                        disabled={generatingDocuments}
                         onClick={() => {
-                          setPreviewType("cover_letter");
-                          setPreviewOpen(true);
+                          void generateDocumentAndPreview("cover_letter");
                         }}
                       >
-                        <Sparkles className="mr-2 h-4 w-4" />
-                        {t("fieldFix.generateDocumentsBtn")}
+                        {generatingDocuments ? (
+                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                        ) : (
+                          <Sparkles className="mr-2 h-4 w-4" />
+                        )}
+                        {generatingDocuments
+                          ? t("fieldFix.generatingDocuments", { defaultValue: "Generating…" })
+                          : t("fieldFix.generateDocumentsBtn")}
                       </Button>
                       <p className="text-xs font-medium text-slate-500">{t("fieldFix.generateDocumentsHint")}</p>
                     </div>
@@ -3116,8 +3814,7 @@ export function CreateFieldFix({ onCancel, onSave }: CreateFieldFixProps) {
                               className="h-8 w-8 p-0 text-slate-400 hover:bg-blue-50 hover:text-blue-600"
                               onClick={() => {
                                 setPreviewFile(file);
-                                setPreviewType("uploaded_file");
-                                setPreviewOpen(true);
+                                void openDocumentPreview("uploaded_file");
                               }}
                             >
                               <Eye className="h-4 w-4" />
@@ -3314,8 +4011,7 @@ export function CreateFieldFix({ onCancel, onSave }: CreateFieldFixProps) {
                           size="sm"
                           className="h-7 w-7 p-0 text-slate-400 hover:text-blue-600 hover:bg-blue-50"
                           onClick={() => {
-                            setPreviewType(d.type);
-                            setPreviewOpen(true);
+                            void generateDocumentAndPreview(d.type);
                           }}
                         >
                           <Eye className="h-3.5 w-3.5" />
@@ -3343,8 +4039,7 @@ export function CreateFieldFix({ onCancel, onSave }: CreateFieldFixProps) {
                             className="h-7 w-7 p-0 text-slate-400 hover:text-blue-600 hover:bg-blue-50"
                             onClick={() => {
                               setPreviewFile(file);
-                              setPreviewType("uploaded_file");
-                              setPreviewOpen(true);
+                              void openDocumentPreview("uploaded_file");
                             }}
                           >
                             <Eye className="h-3.5 w-3.5" />
@@ -3380,7 +4075,7 @@ export function CreateFieldFix({ onCancel, onSave }: CreateFieldFixProps) {
               onClick={handleOpenFalconPreview}
             >
               <RefreshCw className="h-4 w-4" />
-              {t("fieldFix.syncToFalcon")}
+              {falconAlreadySynced ? t("fieldFix.resyncToFalcon") : t("fieldFix.syncToFalcon")}
             </Button>
             <Button
               type="button"
@@ -3444,12 +4139,15 @@ export function CreateFieldFix({ onCancel, onSave }: CreateFieldFixProps) {
       </div>
 
       <Dialog open={previewOpen} onOpenChange={setPreviewOpen}>
-        <DialogContent className="h-[min(90vh,900px)] w-[min(96vw,1600px)] max-w-[calc(100%-1rem)] overflow-hidden border-0 bg-[#f4f5f7] p-0 shadow-2xl sm:max-w-[min(96vw,1600px)] flex flex-col rounded-2xl">
+        <DialogContent className="h-[min(92vh,960px)] w-[min(92vw,920px)] max-w-[calc(100%-1rem)] overflow-hidden border-0 bg-[#f4f5f7] p-0 shadow-2xl sm:max-w-[min(92vw,920px)] flex flex-col rounded-2xl">
           <DialogTitle className="sr-only">{t("fieldFix.documentPreviewAria")}</DialogTitle>
           <div className="flex-1 min-h-0 flex flex-col relative">
             <DocumentPreview
+              key={`${previewType}-${previewRefreshKey}`}
               type={previewType}
               file={previewFile}
+              documentFlow="QM"
+              previewDraft={false}
               fieldFixId={
                 previewType === "uploaded_file"
                   ? technicalDocsFieldFixId || undefined
@@ -3467,6 +4165,7 @@ export function CreateFieldFix({ onCancel, onSave }: CreateFieldFixProps) {
                 regionName: getSelectedRegionName(),
                 regionCode: regions.find((r) => r.id === formData.regionId)?.code,
                 vehicleModelName: getSelectedModelName(),
+                modelCode: getSelectedModelCode(),
                 aggregateName: getSelectedAggregateName(),
                 totalVINs: formData.totalVINs,
                 workSummary: formData.workSummary,
@@ -3479,28 +4178,20 @@ export function CreateFieldFix({ onCancel, onSave }: CreateFieldFixProps) {
                 laborHours: formData.laborHours,
                 budgetAllocated: formData.budgetAllocated,
                 ffQmCodeNumber: formData.ffQmCodeNumber,
+                manufacturerKey: formData.manufacturerKey,
               }}
               procedures={proceduresFlat}
               vinRows={vinRows}
               onApprove={(file?: File) => {
                 if (file) {
-                  if (previewType === "cover_letter") {
-                    setAdditionalDocuments((prev) => [...prev, file]);
-                    setDocumentsConfirmed(prev => ({ ...prev, coverLetter: true }));
-                    setPreviewType("work_order");
-                  } else if (previewType === "work_order") {
-                    setAdditionalDocuments((prev) => [...prev, file]);
-                    setDocumentsConfirmed(prev => ({ ...prev, workOrder: true }));
-                    setPreviewOpen(false);
-                  }
-                } else {
-                  if (previewType === "cover_letter") {
-                    setDocumentsConfirmed(prev => ({ ...prev, coverLetter: true }));
-                    setPreviewType("work_order");
-                  } else if (previewType === "work_order") {
-                    setDocumentsConfirmed(prev => ({ ...prev, workOrder: true }));
-                    setPreviewOpen(false);
-                  }
+                  setAdditionalDocuments((prev) => [...prev, file]);
+                }
+                if (previewType === "cover_letter") {
+                  setDocumentsConfirmed((prev) => ({ ...prev, coverLetter: true }));
+                  void generateDocumentAndPreview("work_order");
+                } else if (previewType === "work_order") {
+                  setDocumentsConfirmed((prev) => ({ ...prev, workOrder: true }));
+                  setPreviewOpen(false);
                 }
               }}
               onClose={() => setPreviewOpen(false)}
@@ -3548,82 +4239,263 @@ export function CreateFieldFix({ onCancel, onSave }: CreateFieldFixProps) {
       </Dialog>
 
       <Dialog open={falconPreviewOpen} onOpenChange={setFalconPreviewOpen}>
-        <DialogContent className="max-w-5xl w-[95vw] max-h-[min(90vh,900px)] overflow-hidden rounded-2xl border-0 shadow-2xl p-0 flex flex-col">
-          <DialogHeader className="px-6 py-5 border-b border-slate-100 bg-white shrink-0">
-            <div className="flex items-start justify-between gap-4">
-              <div className="min-w-0">
-                <DialogTitle className="text-lg font-bold text-slate-900">{t("fieldFix.syncDzsTitle")}</DialogTitle>
-                <p className="text-xs text-slate-500 mt-1">{t("fieldFix.syncDzsSubtitle")}</p>
-              </div>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setFalconPreviewOpen(false)}
-                className="h-8 w-8 p-0 rounded-full hover:bg-slate-100 shrink-0"
-                aria-label={t("notifications.common.close")}
-              >
-                <X className="h-4 w-4" />
-              </Button>
-            </div>
+        <DialogContent className="w-[min(900px,calc(100vw-2rem))] max-w-[min(900px,calc(100vw-2rem))] sm:max-w-[min(900px,calc(100vw-2rem))] max-h-[92vh] overflow-hidden rounded-2xl border border-[#E5E7EB] shadow-2xl p-0 flex flex-col">
+          <DialogHeader className="border-b border-[#EAECF0] px-5 py-4 pr-12 shrink-0 text-left">
+            <DialogTitle className="text-[16px] font-semibold text-[#111827]">{t("fieldFix.syncDzsTitle")}</DialogTitle>
+            {[formData.name, formData.ffQmCodeNumber].some((v) => (v || "").trim()) ? (
+              <p className="mt-1 inline-flex w-fit max-w-full truncate rounded-md bg-[#F2F4F7] px-2 py-1 text-[11px] font-medium text-[#475467]">
+                {[formData.name, formData.ffQmCodeNumber]
+                  .map((v) => (v || "").trim())
+                  .filter(Boolean)
+                  .join(" ")}
+              </p>
+            ) : null}
+            <p className="mt-2 text-xs text-[#667085]">{t("fieldFix.syncDzsSubtitle")}</p>
           </DialogHeader>
 
-          <div className="bg-white flex-1 min-h-0 overflow-y-auto px-6 pt-4 pb-2">
+          <div className="flex-1 min-h-0 overflow-y-auto p-4">
             {falconPreviewLoading ? (
-              <div className="flex items-center gap-3 text-sm text-slate-600">
+              <div className="flex items-center gap-3 text-sm text-[#667085]">
                 <Loader2 className="h-4 w-4 animate-spin" />
                 {t("fieldFix.loadingPreview")}
               </div>
             ) : falconPreviewError ? (
               <div className="text-sm text-red-600 font-medium">{falconPreviewError}</div>
+            ) : falconSyncSuccessMessage ? (
+              <div className="text-sm text-emerald-700 font-medium">{falconSyncSuccessMessage}</div>
             ) : (
-              <div className="border border-slate-200 rounded-xl overflow-hidden min-w-0">
-                <Table variant="data">
-                  <TableHeader>
-                    <TableRow className="border-0 hover:bg-transparent">
-                      <TableHead className="text-xs font-medium text-[#6A7282]">{t("fieldFix.thWscCode")}</TableHead>
-                      <TableHead className="text-xs font-medium text-[#6A7282]">{t("fieldFix.thOrderNumber")}</TableHead>
-                      <TableHead className="text-xs font-medium text-[#6A7282]">{t("fieldFix.thProcedure")}</TableHead>
-                      <TableHead className="text-xs font-medium text-[#6A7282]">{t("fieldFix.thPartNo")}</TableHead>
-                      <TableHead className="text-xs font-medium text-[#6A7282]">{t("fieldFix.thLaborHours")}</TableHead>
-                      <TableHead className="text-right text-xs font-medium text-[#6A7282]">{t("fieldFix.thVinCount")}</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {(falconPreviewRows || []).length === 0 ? (
-                      <TableRow>
-                        <TableCell colSpan={6} className="text-center text-sm text-slate-500 py-10">
-                          {t("fieldFix.noPreviewRows")}
-                        </TableCell>
-                      </TableRow>
-                    ) : (
-                      falconPreviewRows.map((r: any, idx: number) => {
-                        const prev = idx > 0 ? (falconPreviewRows as any[])[idx - 1] : null;
-                        const isNewGroup = idx > 0 && prev?.wsc_code !== r?.wsc_code;
-                        return (
-                          <TableRow
-                            key={idx}
+              <div className="space-y-4">
+                <div className="overflow-auto rounded-xl border border-[#EAECF0]">
+                  <table className="w-full min-w-[640px] border-separate border-spacing-0 text-left text-[12px]">
+                    <thead className="sticky top-0 z-10 bg-[#F9FAFB]">
+                      <tr>
+                        <th className="w-10 border-b border-r border-[#EAECF0] px-3 py-3 font-medium text-[#667085]" />
+                        {[
+                          t("fieldFix.thFieldFixCode"),
+                          t("fieldFix.thProcedure"),
+                          t("fieldFix.thPartNo"),
+                          t("fieldFix.thLaborHours"),
+                          t("fieldFix.thVinCount"),
+                        ].map((header, index, arr) => (
+                          <th
+                            key={header}
                             className={cn(
-                              "border-t border-[#E7E7E7]",
-                              isNewGroup && "border-t-2 border-slate-200"
+                              "border-b border-r border-[#EAECF0] px-3 py-3 font-medium text-[#667085]",
+                              index === arr.length - 1 && "border-r-0 text-right",
                             )}
                           >
-                            <TableCell className="font-mono text-xs font-bold text-slate-700">{r.wsc_code}</TableCell>
-                            <TableCell className="text-xs text-slate-700">{r.order_number}</TableCell>
-                            <TableCell className="text-xs text-slate-700">{r.procedure}</TableCell>
-                            <TableCell className="font-mono text-xs text-slate-700">{r.part_number || "-"}</TableCell>
-                            <TableCell className="text-xs text-slate-700">{Number(r.labour_hours || 0).toFixed(1)}</TableCell>
-                            <TableCell className="text-right text-xs font-bold text-slate-800">{r.vin_count}</TableCell>
-                          </TableRow>
-                        );
-                      })
-                    )}
-                  </TableBody>
-                </Table>
+                            {header}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(falconPreviewRows || []).length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className="px-3 py-10 text-center text-sm text-[#667085]">
+                            {t("fieldFix.noPreviewRows")}
+                          </td>
+                        </tr>
+                      ) : (
+                        falconPreviewRows.map((r: any, idx: number) => {
+                          const fieldFixCode =
+                            r.field_fix_code ||
+                            (r.wsc_code && r.order_number ? `${r.wsc_code}-${r.order_number}` : r.wsc_code || "");
+                          const rowVins = Array.isArray(r.vins) ? r.vins : [];
+                          const vinCount = Number(r.vin_count) || rowVins.length || 0;
+                          const isExpanded = expandedPreviewRows.has(idx);
+                          const canExpand = vinCount > 0;
+                          const toggleExpanded = () => {
+                            if (!canExpand) return;
+                            setExpandedPreviewRows((prev) => {
+                              const next = new Set(prev);
+                              if (next.has(idx)) next.delete(idx);
+                              else {
+                                next.add(idx);
+                                setFalconPreviewVinPages((pages) => ({ ...pages, [idx]: 1 }));
+                              }
+                              return next;
+                            });
+                          };
+
+                          return (
+                            <tr
+                              key={idx}
+                              className={cn(
+                                idx % 2 === 0 ? "bg-white" : "bg-[#FCFCFD]",
+                                isExpanded && "bg-[#FFF5F5]",
+                              )}
+                            >
+                              <td className="border-b border-r border-[#EAECF0] px-3 py-3 align-top">
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  className="h-6 w-6 p-0 text-[#667085] hover:text-[#155DFC]"
+                                  disabled={!canExpand}
+                                  onClick={toggleExpanded}
+                                  aria-label={t("fieldFix.thViewVins")}
+                                  aria-expanded={isExpanded}
+                                >
+                                  {canExpand ? (
+                                    isExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />
+                                  ) : (
+                                    <div className="h-4 w-4" />
+                                  )}
+                                </Button>
+                              </td>
+                              <td className="border-b border-r border-[#EAECF0] px-3 py-3 align-top font-mono font-semibold text-[#364153]">
+                                {fieldFixCode}
+                              </td>
+                              <td className="border-b border-r border-[#EAECF0] px-3 py-3 align-top text-[#364153]">
+                                {r.procedure || "—"}
+                              </td>
+                              <td className="border-b border-r border-[#EAECF0] px-3 py-3 align-top font-mono text-[#364153]">
+                                {r.part_number || "—"}
+                              </td>
+                              <td className="border-b border-r border-[#EAECF0] px-3 py-3 align-top text-[#364153]">
+                                {Number(r.labour_hours || 0).toFixed(1)}
+                              </td>
+                              <td className="border-b border-[#EAECF0] px-3 py-3 align-top text-right">
+                                <button
+                                  type="button"
+                                  onClick={toggleExpanded}
+                                  disabled={!canExpand}
+                                  className={cn(
+                                    "tabular-nums text-sm font-medium",
+                                    canExpand
+                                      ? "text-[#155DFC] hover:underline cursor-pointer"
+                                      : "text-[#364153] cursor-default",
+                                  )}
+                                  aria-label={t("fieldFix.thViewVins")}
+                                  aria-expanded={isExpanded}
+                                >
+                                  {vinCount.toLocaleString()}
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+
+                {(falconPreviewRows || []).map((r: any, idx: number) => {
+                  if (!expandedPreviewRows.has(idx)) return null;
+                  const fieldFixCode =
+                    r.field_fix_code ||
+                    (r.wsc_code && r.order_number ? `${r.wsc_code}-${r.order_number}` : r.wsc_code || "");
+                  const rowVins = Array.isArray(r.vins) ? r.vins : [];
+                  const vinCount = Number(r.vin_count) || rowVins.length || 0;
+                  const drilldownRows = buildFalconPreviewVinDrilldownRows(
+                    r,
+                    vinDetailByVin,
+                    countries,
+                    regions,
+                    formData.wscCodes || []
+                  );
+                  const totalVinRows = drilldownRows.length;
+                  const totalVinPages = Math.max(1, Math.ceil(totalVinRows / FALCON_PREVIEW_VINS_PER_PAGE) || 1);
+                  const currentVinPage = Math.min(
+                    Math.max(1, falconPreviewVinPages[idx] || 1),
+                    totalVinPages
+                  );
+                  const vinStartIndex = totalVinRows === 0 ? 0 : (currentVinPage - 1) * FALCON_PREVIEW_VINS_PER_PAGE;
+                  const pagedDrilldownRows = drilldownRows.slice(
+                    vinStartIndex,
+                    vinStartIndex + FALCON_PREVIEW_VINS_PER_PAGE
+                  );
+                  const vinEndIndex = Math.min(vinStartIndex + pagedDrilldownRows.length, totalVinRows);
+
+                  return (
+                    <div key={`vin-panel-${idx}`} className="space-y-4 rounded-xl border border-[#EAECF0] bg-[#FCFCFD] p-4">
+                      <div className="flex items-center justify-between gap-3">
+                        <p className="text-[13px] font-semibold text-[#111827]">
+                          {t("fieldFix.vinLevelSegregationTitle", { defaultValue: "VIN Level Segregation" })}
+                        </p>
+                        <span className="inline-flex rounded-md bg-[#F2F4F7] px-2 py-1 text-[11px] font-medium text-[#475467]">
+                          {fieldFixCode}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+                        <DrilldownMetric label={t("fieldFix.drilldownTotal", { defaultValue: "Total" })} value={vinCount.toLocaleString()} />
+                        <DrilldownMetric label={t("fieldFix.drilldownCompleted", { defaultValue: "Completed" })} value="0" />
+                        <DrilldownMetric
+                          label={t("fieldFix.drilldownInProgress", { defaultValue: "In Progress" })}
+                          value={vinCount.toLocaleString()}
+                        />
+                        <DrilldownMetric label={t("fieldFix.drilldownRows", { defaultValue: "Rows" })} value={drilldownRows.length.toLocaleString()} />
+                      </div>
+                      <DrilldownTable
+                        headers={[
+                          t("fieldFix.drilldownVinNumber", { defaultValue: "VIN Number" }),
+                          t("fieldFix.drilldownWscCode", { defaultValue: "WSC Code" }),
+                          t("fieldFix.drilldownRegion", { defaultValue: "Region" }),
+                          t("fieldFix.drilldownCountry", { defaultValue: "Country" }),
+                          t("fieldFix.drilldownVinStatus", { defaultValue: "VIN Status" }),
+                          t("fieldFix.drilldownCompletionDate", { defaultValue: "Completion Date" }),
+                        ]}
+                        rows={pagedDrilldownRows.map((row) => [
+                          row.vin,
+                          row.wscCode,
+                          row.region,
+                          row.country,
+                          row.vinStatus,
+                          row.completionDate,
+                        ])}
+                        emptyMessage={t("fieldFix.drilldownNoVinRows", { defaultValue: "No VIN rows available." })}
+                      />
+                      {totalVinRows > 0 ? (
+                        <div className="flex flex-col gap-3 text-sm text-[#667085] sm:flex-row sm:items-center sm:justify-between">
+                          <span>{t("fieldFix.showingResults", { end: vinEndIndex, total: totalVinRows })}</span>
+                          <div className="flex items-center justify-end gap-2">
+                            <div className="flex h-8 min-w-8 items-center justify-center rounded-md border border-[#EAECF0] bg-white px-2 text-sm font-medium text-[#364153]">
+                              {currentVinPage}
+                            </div>
+                            <span className="text-sm text-[#667085]">{t("fieldFix.ofPages", { total: totalVinPages })}</span>
+                            <div className="flex overflow-hidden rounded-md border border-[#EAECF0] bg-white">
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-8 w-8 rounded-none border-r border-[#EAECF0] p-0 hover:bg-[#F9FAFB]"
+                                disabled={currentVinPage === 1}
+                                onClick={() =>
+                                  setFalconPreviewVinPages((pages) => ({
+                                    ...pages,
+                                    [idx]: Math.max(1, currentVinPage - 1),
+                                  }))
+                                }
+                                aria-label={t("notifications.common.previous", { defaultValue: "Previous" })}
+                              >
+                                <ChevronLeft className="h-4 w-4" />
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-8 w-8 rounded-none p-0 hover:bg-[#F9FAFB]"
+                                disabled={currentVinPage === totalVinPages}
+                                onClick={() =>
+                                  setFalconPreviewVinPages((pages) => ({
+                                    ...pages,
+                                    [idx]: Math.min(totalVinPages, currentVinPage + 1),
+                                  }))
+                                }
+                                aria-label={t("notifications.common.next", { defaultValue: "Next" })}
+                              >
+                                <ChevronRight className="h-4 w-4" />
+                              </Button>
+                            </div>
+                          </div>
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
 
-          <div className="px-6 py-4 bg-white border-t border-slate-100 shrink-0">
+          <div className="px-5 py-4 bg-white border-t border-[#EAECF0] shrink-0">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               {(falconPreviewRows || []).length > 0 ? (
                 <div className="flex items-center gap-6 text-sm font-medium text-slate-700">
@@ -3647,10 +4519,15 @@ export function CreateFieldFix({ onCancel, onSave }: CreateFieldFixProps) {
                 </Button>
                 <Button
                   className="font-bold"
-                  onClick={() => setDzsConfirmSyncOpen(true)}
-                  disabled={falconPreviewLoading || !!falconPreviewError || (falconPreviewRows || []).length === 0}
+                  onClick={() => {
+                    setFalconConfirmError(null);
+                    setDzsConfirmSyncOpen(true);
+                  }}
+                  disabled={
+                    falconPreviewLoading || !!falconPreviewError || (falconPreviewRows || []).length === 0
+                  }
                 >
-                  {t("fieldFix.sync")}
+                  {falconAlreadySynced ? t("fieldFix.resyncToFalcon") : t("fieldFix.syncToFalcon")}
                 </Button>
               </div>
             </div>
@@ -3659,18 +4536,36 @@ export function CreateFieldFix({ onCancel, onSave }: CreateFieldFixProps) {
       </Dialog>
 
       {/* DZS Sync confirmation */}
-      <Dialog open={dzsConfirmSyncOpen} onOpenChange={setDzsConfirmSyncOpen}>
+      <Dialog
+        open={dzsConfirmSyncOpen}
+        onOpenChange={(open) => {
+          setDzsConfirmSyncOpen(open);
+          if (!open) setFalconConfirmError(null);
+        }}
+      >
         <DialogContent className="max-w-md rounded-2xl border border-slate-200 shadow-xl p-6">
           <DialogHeader>
             <DialogTitle className="text-lg font-bold text-slate-900">{t("fieldFix.confirmSyncTitle")}</DialogTitle>
           </DialogHeader>
           <p className="text-sm text-slate-600 py-2">{t("fieldFix.confirmSyncBody")}</p>
+          {falconConfirmError ? (
+            <p className="text-sm text-red-600 bg-red-50 border border-red-100 rounded-lg px-3 py-2">
+              {falconConfirmError}
+            </p>
+          ) : null}
           <div className="flex justify-end gap-3 pt-4">
             <Button variant="outline" onClick={() => setDzsConfirmSyncOpen(false)} disabled={falconPreviewLoading}>
               {t("notifications.csv.no")}
             </Button>
             <Button className="font-bold" onClick={handleConfirmFalconSync} disabled={falconPreviewLoading}>
-              {t("notifications.csv.yes")}
+              {falconPreviewLoading ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  {t("fieldFix.falconSyncing", { defaultValue: "Syncing…" })}
+                </>
+              ) : (
+                t("notifications.csv.yes")
+              )}
             </Button>
           </div>
         </DialogContent>

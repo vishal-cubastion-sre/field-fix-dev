@@ -1,4 +1,5 @@
 import pool, { query } from '../config/database.js';
+import { parseUuid } from '../utils/uuid.js';
 
 export class FieldFixDocumentModel {
   static async findByFieldFixAndType(fieldFixId, documentType) {
@@ -40,24 +41,49 @@ export class FieldFixDocumentModel {
    * Joins `regions` to surface the region name for UI grouping.
    */
   static async listByFieldFix(fieldFixId, { regionId } = {}) {
-    let sql = `
+    const ffId = parseUuid(fieldFixId);
+    if (!ffId) {
+      throw new Error('Invalid field fix id');
+    }
+
+    const selectSql = `
       SELECT
         d.*,
         r.name AS region_name,
         r.code AS region_code
       FROM field_fix_documents d
-      LEFT JOIN regions r ON r.id = d.region_id
-      WHERE d.field_fix_id = $1
-    `;
-    const params = [fieldFixId];
+      LEFT JOIN regions r ON r.id = d.region_id`;
+
     if (regionId === null) {
-      sql += ' AND d.region_id IS NULL';
-    } else if (typeof regionId === 'string' && regionId.length > 0) {
-      params.push(regionId);
-      sql += ` AND d.region_id = $${params.length}`;
+      const result = await query(
+        `${selectSql}
+         WHERE d.field_fix_id = $1 AND d.region_id IS NULL
+         ORDER BY d.created_at`,
+        [ffId]
+      );
+      return result.rows;
     }
-    sql += ' ORDER BY d.created_at';
-    const result = await query(sql, params);
+
+    if (regionId != null && String(regionId).trim() !== '') {
+      const safeRegionId = parseUuid(regionId);
+      if (!safeRegionId) {
+        throw new Error('Invalid region id');
+      }
+      const result = await query(
+        `${selectSql}
+         WHERE d.field_fix_id = $1 AND d.region_id = $2
+         ORDER BY d.created_at`,
+        [ffId, safeRegionId]
+      );
+      return result.rows;
+    }
+
+    const result = await query(
+      `${selectSql}
+       WHERE d.field_fix_id = $1
+       ORDER BY d.created_at`,
+      [ffId]
+    );
     return result.rows;
   }
 

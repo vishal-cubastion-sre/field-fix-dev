@@ -18,16 +18,7 @@ import {
 import { useSidebar } from "../../context/SidebarContext";
 import { useAuth } from "../../context/AuthContext";
 import { Button } from "./ui/button";
-import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { UniversalSearchBox } from "./universalSearch/UniversalSearchBox";
-import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandItem,
-  CommandList,
-} from "./ui/command";
-import { cn } from "./ui/utils";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -347,10 +338,9 @@ export function Header({ userRole, userProfile, onLogout, roRegionId, setRORegio
           </DropdownMenu>
 
           {userRole === "gd" && countryOptions.length > 0 && (
-            <Popover>
-              <PopoverTrigger asChild>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
                 <Button
-                  type="button"
                   variant="outline"
                   className="h-10 min-w-0 max-w-[min(100%,9.5rem)] justify-between gap-2 px-3 text-slate-700 font-medium border border-slate-200 rounded-xl bg-white hover:bg-slate-50 hover:border-slate-300 transition-colors xl:min-w-[108px] xl:max-w-none 2xl:min-w-[120px]"
                   data-figma="1822-47615"
@@ -359,40 +349,29 @@ export function Header({ userRole, userProfile, onLogout, roRegionId, setRORegio
                   <span className="truncate text-sm">{country?.label || t("header.selectCountry")}</span>
                   <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" />
                 </Button>
-              </PopoverTrigger>
-              <PopoverContent
+              </DropdownMenuTrigger>
+              <DropdownMenuContent
                 align="end"
-                className="w-[min(100vw-2rem,320px)] p-0 rounded-xl border border-slate-200 bg-white shadow-lg"
+                className="min-w-[180px] max-h-[320px] overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-lg py-1.5"
                 data-figma="1822-51842"
               >
-                <Command shouldFilter={false}>
-                  <CommandList className="max-h-[280px]">
-                    <CommandEmpty className="py-3 text-sm text-slate-500">No country matches.</CommandEmpty>
-                    <CommandGroup>
-                      {countryOptions.map((opt) => (
-                        <CommandItem
-                          key={opt.value}
-                          value={`${opt.label} ${opt.value}`}
-                          onSelect={() => {
-                            setCountry(opt);
-                            setGdCountry(opt.value);
-                          }}
-                          className="cursor-pointer"
-                        >
-                          <Check
-                            className={cn(
-                              "h-4 w-4 shrink-0 text-[#D80C0C]",
-                              country?.value === opt.value ? "opacity-100" : "opacity-0",
-                            )}
-                          />
-                          <span>{opt.label}</span>
-                        </CommandItem>
-                      ))}
-                    </CommandGroup>
-                  </CommandList>
-                </Command>
-              </PopoverContent>
-            </Popover>
+                {countryOptions.map((opt) => (
+                  <DropdownMenuItem
+                    key={opt.value}
+                    onClick={() => {
+                      setCountry(opt);
+                      setGdCountry(opt.value);
+                    }}
+                    className="flex items-center justify-between gap-2 cursor-pointer py-2.5 px-4 text-sm rounded-lg mx-1 data-[highlighted]:bg-slate-100"
+                  >
+                    <span>{opt.label}</span>
+                    {country?.value === opt.value && (
+                      <Check className="h-4 w-4 text-[#D80C0C] shrink-0" />
+                    )}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
           )}
           {userRole === "gd" && countryOptions.length === 0 && (
             <span className="text-xs text-slate-500 max-w-[140px] truncate" title={t("header.noCountriesAssigned")}>

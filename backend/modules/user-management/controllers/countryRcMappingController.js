@@ -1,21 +1,11 @@
 import { validationResult } from 'express-validator';
 import countryRcMappingService from '../services/countryRcMappingService.js';
+import { parseCountryRcMappingListQuery } from '../../../utils/queryParams.js';
 
 class CountryRcMappingController {
   async getAll(req, res) {
     try {
-      let isActive = undefined;
-      if (req.query.isActive !== undefined) {
-        const value = String(req.query.isActive).toLowerCase();
-        isActive = value === 'true' || value === '1';
-      }
-
-      const records = await countryRcMappingService.getAll({
-        isActive,
-        search: req.query.search,
-        sortBy: req.query.sortBy,
-        sortOrder: req.query.sortOrder
-      });
+      const records = await countryRcMappingService.getAll(parseCountryRcMappingListQuery(req.query));
       res.json(records);
     } catch (error) {
       res.status(500).json({ error: error.message });

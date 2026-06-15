@@ -2,6 +2,7 @@ import { FieldFixModel } from '../models/FieldFixModel.js';
 import { FieldFixDocumentModel } from '../models/FieldFixDocumentModel.js';
 import pool, { query } from '../config/database.js';
 import { matchCountryFromRows, resolveWscForVinSync } from './wscResolutionService.js';
+import { buildFalconFieldFixCode } from '../utils/falconFieldFixCode.js';
 import XLSX from 'xlsx';
 import { VinModel } from '../models/VinModel.js';
 import {
@@ -12,9 +13,27 @@ import {
   sanitizeBlobFileName,
 } from './AzureBlobStorageService.js';
 import { createLogger } from '../utils/logger.js';
+import { FieldFixVersionSnapshotService } from './FieldFixVersionSnapshotService.js';
+import { normalizeCampaignTypeForDb } from '../utils/campaignType.js';
 
 const log = createLogger('FieldFixService');
+
+async function captureVersionSnapshotsSafe(fieldFixId, actingUser, { onCreate = false } = {}) {
+  try {
+    if (onCreate) {
+      await FieldFixVersionSnapshotService.captureOriginalVersion(fieldFixId, actingUser);
+    } else {
+      await FieldFixVersionSnapshotService.maybeCaptureAfterLatestApproval(fieldFixId, actingUser);
+    }
+  } catch (err) {
+    log.warn('Field fix version snapshot capture failed', {
+      fieldFixId,
+      message: err?.message,
+    });
+  }
+}
 import { loadFieldFixTemplateBuffer } from './fieldFixTemplateLoader.js';
+import { ensureStyledWorkOrderTemplate } from './documentGeneration/referenceWorkOrderTemplate.js';
 import { buildFieldFixDocumentContext } from './documentGeneration/fieldFixDocumentContext.js';
 import { renderDocxTemplate } from './documentGeneration/renderDocxTemplate.js';
 import { renderCoverLetterDocx } from './documentGeneration/renderCoverLetterDocx.js';
@@ -33,7 +52,19 @@ import {
   sendBellEmailsForPrefs,
   sendEnglishEmailOnly,
 } from './bellNotificationEmail.js';
+import {
+  sendForEvent,
+  sendForWorkflowHandoff,
+} from './FieldFixEmailService.js';
 import { parseExternalEmailList, findUsersByNormalizedEmails } from '../utils/manualEmailRecipients.js';
+import {
+  syncFieldFixesToFalcon as falconSyncFieldFixes,
+  syncFieldFixToFalcon as falconSyncFieldFix,
+  syncFieldFixToFalconByPreviewRows as falconSyncByPreviewRows,
+  validateVinsWithFalcon as falconValidateVins,
+  isFalconApiConfigured,
+} from './FalconApiService.js';
+import { attachFalconSyncFields, attachFalconSyncFieldsList } from '../utils/falconSyncFields.js';
 import {
   buildDashboardFilters,
   buildSearchFilter,
@@ -41,6 +72,9 @@ import {
   buildViewFilter,
   mergeListFilters,
 } from './fieldFixListQuery.js';
+import { SignatureService } from './SignatureService.js';
+import * as DocumentOrchestrator from './documentGeneration/DocumentOrchestrator.js';
+import { resolveQmScopes } from './documentGeneration/RegionWscRuleEngine.js';
 
 const TECH_UPLOAD_MAX_BYTES = 10 * 1024 * 1024;
 const TECH_UPLOAD_MIMES = new Set([
@@ -130,10 +164,61 @@ function getInitialApprovalStatus(status) {
   return status;
 }
 
+/** Cover-letter slot for QM Creator auto-approved FA Staff step (step 1). */
+const CREATOR_SUBMIT_SIGNATURE_SLOT = 'FA_STAFF';
+
 async function loadCountryRows(client = null) {
   const q = client ? client.query.bind(client) : query;
-  const r = await q('SELECT id, code, name, region_id FROM countries');
+  const r = await q(`
+    SELECT c.id, c.code, c.name, c.region_id, c.wsc_market_bucket_id, wb.code AS wsc_market_bucket_code
+    FROM countries c
+    LEFT JOIN wsc_market_buckets wb ON wb.id = c.wsc_market_bucket_id
+  `);
   return r.rows || [];
+}
+
+function buildCountryByIdMap(countryRows) {
+  return new Map((countryRows || []).map((r) => [String(r.id), r]));
+}
+
+/**
+ * @param {Array<{ vin: string, country_name?: string|null, bucket_code?: string|null }>} details
+ */
+export function formatUnmappedVinError(details) {
+  if (!Array.isArray(details) || details.length === 0) {
+    return 'Unmapped VINs (country not covered by selected WSC codes)';
+  }
+  const parts = details.slice(0, 5).map((d) => {
+    const country = d.country_name || 'Unknown country';
+    const bucket = d.bucket_code ? ` → bucket ${d.bucket_code}` : '';
+    return `${d.vin} (${country}${bucket})`;
+  });
+  const suffix = details.length > 5 ? '...' : '';
+  return `Unmapped VINs (country not covered by selected WSC codes): ${parts.join(', ')}${suffix}`;
+}
+
+function resolveVinCountryContext(uploadLookup, master, countryById) {
+  let countryId = null;
+  let countryRegionId = null;
+  let countryMarketBucketId = null;
+  let countryMarketBucketCode = null;
+
+  if (uploadLookup) {
+    countryId = uploadLookup.id;
+    countryRegionId = uploadLookup.region_id;
+    countryMarketBucketId = uploadLookup.wsc_market_bucket_id ?? null;
+    countryMarketBucketCode = uploadLookup.wsc_market_bucket_code ?? null;
+  } else if (master?.country_id) {
+    countryId = master.country_id;
+    countryRegionId = master.region_id;
+    const row = countryById?.get(String(master.country_id));
+    if (row) {
+      countryMarketBucketId = row.wsc_market_bucket_id ?? null;
+      countryMarketBucketCode = row.wsc_market_bucket_code ?? null;
+    }
+  }
+
+  return { countryId, countryRegionId, countryMarketBucketId, countryMarketBucketCode };
 }
 
 function strTrimVinMeta(v) {
@@ -194,6 +279,7 @@ async function buildConsolidatedVinRowsForPersistence({
   client,
 }) {
   const countryRows = await loadCountryRows(client);
+  const countryById = buildCountryByIdMap(countryRows);
   const allVinStrings = new Set();
   (Array.isArray(procedures) ? procedures : []).forEach((proc, idx) => {
     const stepNo = idx + 1;
@@ -217,16 +303,12 @@ async function buildConsolidatedVinRowsForPersistence({
         countryCode: item.countryCode,
         countryName: item.countryName,
       });
-      let countryId = null;
-      let countryRegionId = null;
-      if (uploadLookup) {
-        countryId = uploadLookup.id;
-        countryRegionId = uploadLookup.region_id;
-      } else if (master?.country_id) {
-        countryId = master.country_id;
-        countryRegionId = master.region_id;
-      }
-      const res = resolveWscForVinSync({ countryId, countryRegionId }, wscCodes);
+      const { countryId, countryRegionId, countryMarketBucketId, countryMarketBucketCode } =
+        resolveVinCountryContext(uploadLookup, master, countryById);
+      const res = resolveWscForVinSync(
+        { countryId, countryRegionId, countryMarketBucketId, countryMarketBucketCode },
+        wscCodes
+      );
       const prev = byVin.get(item.vin);
       const modelName = firstNonEmptyVinMeta(item.model_name, master?.model_name);
       const vehicleType = firstNonEmptyVinMeta(item.vehicle_type, item.type, modelName);
@@ -332,8 +414,15 @@ function normalizeFieldFixPayload(input) {
 
   setIf('vehicle_scope_category', 'vehicleCategory');
   setIf('treatment_of_parts', 'treatmentOfParts');
+  setIf('planned_jimuhi_cost', 'jimuhiCost');
   if (d.vin_validation_state === undefined && 'vinValidationState' in d) {
     d.vin_validation_state = d.vinValidationState;
+  }
+
+  if (d.campaign_type !== undefined && d.campaign_type !== null && d.campaign_type !== '') {
+    d.campaign_type = normalizeCampaignTypeForDb(d.campaign_type);
+  } else if (d.campaignType !== undefined && d.campaignType !== null && d.campaignType !== '') {
+    d.campaign_type = normalizeCampaignTypeForDb(d.campaignType);
   }
 
   return d;
@@ -545,6 +634,83 @@ export class FieldFixService {
     return await FieldFixModel.checkNameExists(name);
   }
 
+  /**
+   * QM Creator must have an active profile signature before entering the approval chain.
+   * Draft saves are not subject to this check.
+   */
+  static async assertCreatorProfileSignatureForSubmit(actingUser) {
+    const userId = actingUser?.id;
+    if (!userId) {
+      const err = new Error('You must be signed in to submit a field fix.');
+      err.statusCode = 401;
+      throw err;
+    }
+    const profile = await SignatureService.getProfileSignature(userId);
+    if (!profile) {
+      const err = new Error(
+        'A profile signature is required before submit. Open Profile → My signature, save your signature, then submit again.',
+      );
+      err.statusCode = 400;
+      err.code = 'NO_PROFILE_SIGNATURE';
+      throw err;
+    }
+  }
+
+  /**
+   * QM Creator submit auto-approves FA Staff. Copy the submitter's profile signature
+   * into the FA_STAFF cover-letter slot (same as manual approve with source=profile).
+   */
+  static async _stampCreatorSignatureOnSubmit(fieldFixId, actingUser) {
+    const userId = actingUser?.id;
+    if (!fieldFixId || !userId) return { applied: false };
+    try {
+      await SignatureService.applySignature({
+        fieldFixId,
+        slot: CREATOR_SUBMIT_SIGNATURE_SLOT,
+        userId,
+        source: 'profile',
+      });
+      await FieldFixService._regenerateQmCoverLettersAfterSignature(
+        fieldFixId,
+        actingUser,
+        'Regenerated after QM Creator submission signature',
+      );
+      return { applied: true };
+    } catch (err) {
+      if (err.code === 'NO_PROFILE_SIGNATURE') {
+        log.warn('QM Creator submit: no profile signature; FA_STAFF slot not stamped', {
+          fieldFixId,
+          userId,
+        });
+        return { applied: false, code: 'NO_PROFILE_SIGNATURE' };
+      }
+      log.warn('QM Creator submit: FA_STAFF signature stamp failed', {
+        fieldFixId,
+        message: err.message,
+      });
+      return { applied: false, code: err.message };
+    }
+  }
+
+  /** Best-effort cover letter regen so FA_STAFF image appears on download/preview. */
+  static async _regenerateQmCoverLettersAfterSignature(fieldFixId, actingUser, remarks) {
+    try {
+      await DocumentOrchestrator.generate({
+        fieldFixId,
+        flow: 'QM',
+        documentTypes: ['cover_letter'],
+        regenerate: true,
+        actorUser: actingUser || null,
+        remarks: remarks || 'Regenerated after signature capture',
+      });
+    } catch (e) {
+      log.warn('QM cover letter regen after creator signature failed', {
+        fieldFixId,
+        err: e.message,
+      });
+    }
+  }
+
   /** For dashboard: `null` means not an RC user (use global stats). */
   static async resolveRcStatsRegionIds(user, rcRegionId = null) {
     if (!isRcPortalUser(user)) return null;
@@ -608,22 +774,24 @@ export class FieldFixService {
       if (ids.length === 0) {
         return [];
       }
-      return await FieldFixModel.findAllAccessibleToRcRegions(ids);
+      return attachFalconSyncFieldsList(await FieldFixModel.findAllAccessibleToRcRegions(ids));
     }
 
     if (branch === 'gd') {
       const labels = gdCountryLabelsFromUser(user);
-      return await FieldFixModel.findAllAccessibleToGdCountries(labels, gdCountryParam || null);
+      return attachFalconSyncFieldsList(
+        await FieldFixModel.findAllAccessibleToGdCountries(labels, gdCountryParam || null)
+      );
     }
 
     if (!rcRegionId) {
-      return await FieldFixModel.findAll();
+      return attachFalconSyncFieldsList(await FieldFixModel.findAll());
     }
     const ids = await FieldFixModel.resolveRcRegionParamToIds(rcRegionId);
     if (ids.length === 0) {
       return [];
     }
-    return await FieldFixModel.findAllByRcRegions(ids);
+    return attachFalconSyncFieldsList(await FieldFixModel.findAllByRcRegions(ids));
   }
 
   /**
@@ -682,6 +850,9 @@ export class FieldFixService {
           )`,
         params: [scope],
         rcRegionIds: null,
+        gdScopeLabels: scope,
+        /** 1-based index of the GD country label[] already bound in `params`. */
+        gdScopeLabelsParamIndex: 1,
       };
     }
 
@@ -706,7 +877,8 @@ export class FieldFixService {
   }
 
   /**
-   * Paginated field-fix scope for dashboard budget overview (same visibility as getAllFieldFixes).
+   * Paginated field-fix scope for dashboard budget / parts overview.
+   * Optional `filters` uses the same query params as getFieldFixesPaged (`q`, `status`, etc.).
    * @returns {Promise<{ rows: object[], total: number }>}
    */
   static async getBudgetOverviewFieldFixPage({
@@ -714,20 +886,43 @@ export class FieldFixService {
     rcRegionId = null,
     page = 1,
     pageSize = 10,
+    filters = {},
   } = {}) {
-    const vis = await this._buildListVisibility(user, rcRegionId, null, null);
-    if (vis.visibilitySql === 'FALSE') {
+    const { whereSql, params } = await this._composeListWhere(user, {
+      ...filters,
+      rc_region_id: rcRegionId,
+    });
+    if (whereSql === 'FALSE') {
       return { rows: [], total: 0 };
     }
     const safePage = Math.max(1, Number(page) || 1);
     const limit = Math.min(Math.max(1, Number(pageSize) || 10), 500);
     const offset = (safePage - 1) * limit;
     return FieldFixModel.findBudgetOverviewPaged({
-      whereSql: vis.visibilitySql,
-      params: vis.params,
+      whereSql,
+      params,
       limit,
       offset,
     });
+  }
+
+  /**
+   * All matching field fixes for dashboard parts totals (no pagination).
+   * @returns {Promise<object[]>}
+   */
+  static async getBudgetOverviewFieldFixAll({
+    user = null,
+    rcRegionId = null,
+    filters = {},
+  } = {}) {
+    const { whereSql, params } = await this._composeListWhere(user, {
+      ...filters,
+      rc_region_id: rcRegionId,
+    });
+    if (whereSql === 'FALSE') {
+      return [];
+    }
+    return FieldFixModel.findBudgetOverviewAll({ whereSql, params });
   }
 
   static async _composeListWhere(user, options = {}) {
@@ -746,7 +941,9 @@ export class FieldFixService {
       progress_bucket: progressBucket = null,
       status: statusFilter = null,
       cft_number: cftNumber = null,
+      wsc_code: wscCode = null,
       region_id: regionId = null,
+      region_ids: regionIdsRaw = null,
       vehicle_model_id: vehicleModelId = null,
       country_names: countryNamesRaw = null,
       year: yearFilter = null,
@@ -763,6 +960,19 @@ export class FieldFixService {
         ? countryNamesRaw.split(',').map((s) => s.trim()).filter(Boolean)
         : Array.isArray(countryNamesRaw)
           ? countryNamesRaw
+          : [];
+
+    const regionIdsFromRaw =
+      typeof regionIdsRaw === 'string'
+        ? regionIdsRaw.split(',').map((s) => s.trim()).filter(Boolean)
+        : Array.isArray(regionIdsRaw)
+          ? regionIdsRaw.map((s) => String(s || '').trim()).filter(Boolean)
+          : [];
+    const regionIds =
+      regionIdsFromRaw.length > 0
+        ? regionIdsFromRaw
+        : regionId != null && String(regionId).trim() !== ''
+          ? [String(regionId).trim()]
           : [];
 
     const portalRole = portalRoleFromUser(user, resolvedPortalRole);
@@ -782,7 +992,8 @@ export class FieldFixService {
       progressBucket,
       status: statusFilter,
       cftNumber,
-      regionId,
+      wscCode,
+      regionIds,
       vehicleModelId,
       countryNames,
       year: yearFilter,
@@ -794,7 +1005,8 @@ export class FieldFixService {
       rcRegionIds: vis.rcRegionIds,
     });
     const searchMerged = mergeListFilters([searchFilter]);
-    const dashboardMerged = mergeListFilters([dashboardFilter]);
+    // buildDashboardFilters already returns merged { whereSql, params }; do not pass through mergeListFilters again.
+    const dashboardMerged = dashboardFilter ?? { whereSql: 'TRUE', params: [] };
 
     const clauses = [vis.visibilitySql];
     const params = [...vis.params];
@@ -816,7 +1028,8 @@ export class FieldFixService {
     if (dashboardMerged.whereSql !== 'TRUE') {
       const offset = params.length;
       const renumbered = dashboardMerged.whereSql.replace(/\$(\d+)/g, (_, n) => `$${offset + Number(n)}`);
-      clauses.push(renumbered.replace(/^\(|\)$/g, ''));
+      // Dashboard whereSql is already "(clause1) AND (clause2)" — do not strip outer parens (breaks multi-filter SQL).
+      clauses.push(renumbered);
       params.push(...dashboardMerged.params);
     }
 
@@ -825,6 +1038,8 @@ export class FieldFixService {
       params,
       rcRegionIds: vis.rcRegionIds,
       rcRegionIdsParamIndex: vis.rcRegionIdsParamIndex ?? null,
+      gdScopeLabels: vis.gdScopeLabels ?? null,
+      gdScopeLabelsParamIndex: vis.gdScopeLabelsParamIndex ?? null,
       portalRole,
     };
   }
@@ -848,10 +1063,14 @@ export class FieldFixService {
     const pageSize = options.pageSize === 0 ? 0 : Math.max(1, Math.min(500, pageSizeRaw));
     const offset = (page - 1) * pageSize;
 
-    const { whereSql, params, rcRegionIds, rcRegionIdsParamIndex } = await this._composeListWhere(
-      options.user,
-      options,
-    );
+    const {
+      whereSql,
+      params,
+      rcRegionIds,
+      rcRegionIdsParamIndex,
+      gdScopeLabels,
+      gdScopeLabelsParamIndex,
+    } = await this._composeListWhere(options.user, options);
 
     if (pageSize === 0) {
       const rows = await FieldFixModel.findAllMatching({
@@ -859,6 +1078,8 @@ export class FieldFixService {
         params,
         rcRegionIds,
         rcRegionIdsParamIndex,
+        gdScopeLabels,
+        gdScopeLabelsParamIndex,
       });
       return { items: rows, total: rows.length, page: 1, pageSize: rows.length };
     }
@@ -870,9 +1091,11 @@ export class FieldFixService {
       offset,
       rcRegionIds,
       rcRegionIdsParamIndex,
+      gdScopeLabels,
+      gdScopeLabelsParamIndex,
     });
 
-    const result = { items: rows, total, page, pageSize };
+    const result = { items: attachFalconSyncFieldsList(rows), total, page, pageSize };
     if (options.include_progress_summary) {
       result.progressSummary = await FieldFixModel.countProgressBuckets({
         whereSql,
@@ -882,6 +1105,19 @@ export class FieldFixService {
       });
     }
     return result;
+  }
+
+  /**
+   * Dashboard widget data (campaign comparison, filter options) without full list joins.
+   */
+  static async getWidgetFieldFixSummary(options = {}) {
+    const { whereSql, params } = await this._composeListWhere(options.user, {
+      ...options,
+      view: 'all',
+      q: '',
+    });
+    if (whereSql === 'FALSE') return [];
+    return FieldFixModel.findWidgetSummary({ whereSql, params });
   }
 
   static async getFieldFixTabCounts(options = {}) {
@@ -926,15 +1162,21 @@ export class FieldFixService {
   }
 
   static async exportFieldFixListCsv(options = {}) {
-    const { whereSql, params, rcRegionIds, rcRegionIdsParamIndex } = await this._composeListWhere(
-      options.user,
-      options,
-    );
+    const {
+      whereSql,
+      params,
+      rcRegionIds,
+      rcRegionIdsParamIndex,
+      gdScopeLabels,
+      gdScopeLabelsParamIndex,
+    } = await this._composeListWhere(options.user, options);
     return FieldFixModel.findAllMatching({
       whereSql,
       params,
       rcRegionIds,
       rcRegionIdsParamIndex,
+      gdScopeLabels,
+      gdScopeLabelsParamIndex,
     });
   }
 
@@ -1047,7 +1289,72 @@ export class FieldFixService {
     fieldFix.vins = vins;
     fieldFix.vin_affected_region_ids = await FieldFixModel.getVinAffectedRegionIds(id);
 
-    return fieldFix;
+    if (branch === 'ro' && rcScopeId) {
+      let scopedRegionIds = [];
+      try {
+        scopedRegionIds = await FieldFixModel.resolveRcRegionParamToIds(rcScopeId);
+      } catch (_e) {
+        scopedRegionIds = [];
+      }
+      if (scopedRegionIds.length > 0) {
+        const releases = await FieldFixModel.getRegionReleases(id);
+        const scopedSet = new Set(scopedRegionIds.map(String));
+        const scopedReleases = (releases || []).filter((row) => scopedSet.has(String(row.region_id)));
+        const scoped = FieldFixService._deriveRcRegionScopedFields(fieldFix.status, scopedReleases);
+        fieldFix.rc_region_scoped_status = scoped.rc_region_scoped_status;
+        fieldFix.rc_region_released_to_gd = scoped.rc_region_released_to_gd;
+        fieldFix.rc_region_released_to_gd_at = scoped.rc_region_released_to_gd_at;
+        fieldFix.rc_region_released_to_gd_by = scoped.rc_region_released_to_gd_by;
+      }
+    }
+
+    return attachFalconSyncFields(fieldFix);
+  }
+
+  /**
+   * Derive RO header-scoped workflow status from per-region release rows.
+   * @param {string} globalStatus
+   * @param {Array<{ released_to_rc_at?: string|null, released_to_gd_at?: string|null, released_to_gd_by?: string|null }>} scopedReleases
+   */
+  static _deriveRcRegionScopedFields(globalStatus, scopedReleases = []) {
+    const status = String(globalStatus ?? '');
+    const rows = Array.isArray(scopedReleases) ? scopedReleases : [];
+    const releasedToGd = rows.filter((row) => row?.released_to_gd_at);
+    const releasedToRc = rows.filter((row) => row?.released_to_rc_at);
+
+    if (status === 'released') {
+      return {
+        rc_region_scoped_status: 'released',
+        rc_region_released_to_gd: releasedToGd.length > 0,
+        rc_region_released_to_gd_at: releasedToGd[0]?.released_to_gd_at ?? null,
+        rc_region_released_to_gd_by: releasedToGd[0]?.released_to_gd_by ?? null,
+      };
+    }
+    if (releasedToGd.length > 0) {
+      const latest = releasedToGd.reduce((a, b) =>
+        new Date(a.released_to_gd_at).getTime() > new Date(b.released_to_gd_at).getTime() ? a : b
+      );
+      return {
+        rc_region_scoped_status: 'pending_gd',
+        rc_region_released_to_gd: true,
+        rc_region_released_to_gd_at: latest.released_to_gd_at ?? null,
+        rc_region_released_to_gd_by: latest.released_to_gd_by ?? null,
+      };
+    }
+    if (releasedToRc.length > 0) {
+      return {
+        rc_region_scoped_status: 'pending_rc',
+        rc_region_released_to_gd: false,
+        rc_region_released_to_gd_at: null,
+        rc_region_released_to_gd_by: null,
+      };
+    }
+    return {
+      rc_region_scoped_status: status,
+      rc_region_released_to_gd: false,
+      rc_region_released_to_gd_at: null,
+      rc_region_released_to_gd_by: null,
+    };
   }
 
   /**
@@ -1137,6 +1444,7 @@ export class FieldFixService {
       
       // Auto-approve FA Staff step for whoever creates and submits the field fix
       if (data.status === 'pending_fa_staff') {
+        await FieldFixService.assertCreatorProfileSignatureForSubmit(actingUser);
         data = { ...data, status: getInitialApprovalStatus(data.status) };
         wasAutoApproved = true;
       }
@@ -1187,7 +1495,14 @@ export class FieldFixService {
       await client.query('COMMIT');
       if (newFf?.id) {
         const fresh = await FieldFixModel.findById(newFf.id);
+        if (wasAutoApproved) {
+          await FieldFixService._stampCreatorSignatureOnSubmit(fresh.id, actingUser);
+        }
         await FieldFixService._notifyWorkflowHandoffForFieldFix(fresh, { event: 'create_submit' });
+        await captureVersionSnapshotsSafe(newFf.id, actingUser, { onCreate: true });
+        if (wasAutoApproved) {
+          await captureVersionSnapshotsSafe(newFf.id, actingUser);
+        }
       }
       return newFf;
     } catch (error) {
@@ -1225,6 +1540,7 @@ export class FieldFixService {
 
     // Auto-approve FA Staff step for whoever submits the field fix (draft -> pending_fa_staff)
     if (data.status === 'pending_fa_staff') {
+      await FieldFixService.assertCreatorProfileSignatureForSubmit(actingUser);
       data = { ...data, status: getInitialApprovalStatus(data.status) };
       wasAutoApproved = true;
     }
@@ -1256,6 +1572,8 @@ export class FieldFixService {
         `Auto-approved upon submission by ${roleName}`,
         actingUser?.name ?? null
       );
+      await captureVersionSnapshotsSafe(id, actingUser);
+      await FieldFixService._stampCreatorSignatureOnSubmit(id, actingUser);
     }
 
     const prevStatus = String(existing.status ?? '');
@@ -1289,6 +1607,11 @@ export class FieldFixService {
     const handoffRoles = FieldFixService.REMIND_ROLE_CODES_BY_STATUS[updated.status];
     if (statusChanged && handoffRoles?.length) {
       await FieldFixService._notifyWorkflowHandoffForFieldFix(updated, { event: 'status_transition' });
+    }
+    if (statusChanged && nextStatus === 'archived') {
+      void sendForEvent('archive', updated).catch((e) =>
+        log.error('Archive email failed', { err: e, fieldFixId: id })
+      );
     }
 
     return updated;
@@ -1349,7 +1672,7 @@ export class FieldFixService {
       throw err;
     }
     const mergedDisplay = FieldFixService._mergeCountryNames(storedReleased, newCountries);
-    return FieldFixService.updateFieldFix(
+    const updated = await FieldFixService.updateFieldFix(
       id,
       {
         status: 'pending_gd',
@@ -1359,6 +1682,16 @@ export class FieldFixService {
       },
       actingUser
     );
+
+    const actorName = actedByName(actingUser);
+    for (const regionId of wscIds) {
+      await FieldFixModel.upsertRegionRelease(id, regionId, {
+        released_to_gd_at: true,
+        released_to_gd_by: actorName,
+      });
+    }
+
+    return updated;
   }
 
   /**
@@ -1394,6 +1727,7 @@ export class FieldFixService {
     const actedBy = actingUser?.name ?? actingUser?.email ?? null;
 
     if (mode === 'full') {
+      await FieldFixService.assertCreatorProfileSignatureForSubmit(actingUser);
       let nextStatus = getInitialApprovalStatus('pending_fa_staff');
       await FieldFixModel.update(id, {
         status: nextStatus,
@@ -1409,8 +1743,10 @@ export class FieldFixService {
         `Creator re-released (full chain). FA auto-approved per policy; flow continues PST L4 → QM L4 → QM L3. (${actedBy || 'QM Creator'})`,
         actedBy
       );
+      await FieldFixService._stampCreatorSignatureOnSubmit(id, actingUser);
       const releasedFull = await FieldFixModel.findById(id);
       await FieldFixService._notifyWorkflowHandoffForFieldFix(releasedFull, { event: 're_release_full' });
+      await captureVersionSnapshotsSafe(id, actingUser);
       return releasedFull;
     }
 
@@ -1486,6 +1822,7 @@ export class FieldFixService {
 
     const releasedDirect = await FieldFixModel.findById(id);
     await FieldFixService._notifyWorkflowHandoffForFieldFix(releasedDirect, { event: 're_release_direct' });
+    await captureVersionSnapshotsSafe(id, actingUser);
     return releasedDirect;
   }
 
@@ -1513,7 +1850,7 @@ export class FieldFixService {
   /**
    * @param {unknown[]} userIds
    * @param {object} payload notification row fields (title/message English source for translation)
-   * @param {{ gdCountryHintByUserId?: Map<any,string>; releaseCountryNames?: string[] }} [emailOpts]
+   * @param {{ gdCountryHintByUserId?: Map<any,string>; releaseCountryNames?: string[]; suppressEmail?: boolean }} [emailOpts]
    */
   static async _bulkNotifySafe(userIds, payload, emailOpts = {}) {
     if (!Array.isArray(userIds) || userIds.length === 0) return 0;
@@ -1555,9 +1892,10 @@ export class FieldFixService {
         emitToUsers(emitIds, 'in_app_notification:new', { source: 'field_fix_service' });
       }
 
-      void sendBellEmailsForPrefs(prefs, rows, { isMessageHtml: false }).catch((e) =>
-        log.error('Bell email send failed', { err: e })
-      );
+      void sendBellEmailsForPrefs(prefs, rows, {
+        isMessageHtml: false,
+        suppressEmail: !!emailOpts.suppressEmail,
+      }).catch((e) => log.error('Bell email send failed', { err: e }));
 
       return inserted;
     } catch (err) {
@@ -1566,11 +1904,14 @@ export class FieldFixService {
     }
   }
 
-  static async _notifyRoleCodesSafe(roleCodes, payload) {
+  static async _notifyRoleCodesSafe(roleCodes, payload, emailOpts = {}) {
     const codes = Array.isArray(roleCodes) ? roleCodes.filter(Boolean) : [];
     if (codes.length === 0) return;
     const userIds = await FieldFixModel.findUserIdsByRoleCodes(codes);
-    await FieldFixService._bulkNotifySafe(userIds, payload);
+    await FieldFixService._bulkNotifySafe(userIds, payload, {
+      suppressEmail: true,
+      ...emailOpts,
+    });
   }
 
   /**
@@ -1629,8 +1970,9 @@ export class FieldFixService {
           link: `/field-fixes/${id}`,
           metadata: meta,
         },
-        { releaseCountryNames: countryNames }
+        { releaseCountryNames: countryNames, suppressEmail: true }
       );
+      sendForWorkflowHandoff(ff, extraMetadata);
       return;
     }
 
@@ -1661,6 +2003,7 @@ export class FieldFixService {
       link: `/field-fixes/${id}`,
       metadata: meta,
     });
+    sendForWorkflowHandoff(ff, extraMetadata);
   }
 
   static async approveFieldFix(id, role, remarks = '', actedBy = null) {
@@ -1675,6 +2018,7 @@ export class FieldFixService {
     const nextStatus = FieldFixService.NEXT_STATUS[ff.status];
     const roleLabel = role.replace(/_/g, ' ').toUpperCase();
     await FieldFixModel.insertApprovalHistory(id, step, roleLabel, 'approved', remarks, actedBy);
+    await captureVersionSnapshotsSafe(id, { name: actedBy, email: actedBy });
     const updated = await FieldFixModel.update(id, { status: nextStatus });
     const codes = FieldFixService.REMIND_ROLE_CODES_BY_STATUS[nextStatus];
     if (codes && codes.length) {
@@ -1686,6 +2030,10 @@ export class FieldFixService {
         link: `/field-fixes/${id}`,
         metadata: { field_fix_status: nextStatus },
       });
+      const fresh = await FieldFixModel.findById(id);
+      if (fresh) {
+        sendForWorkflowHandoff(fresh, { event: 'qm_approval' });
+      }
     }
     return updated;
   }
@@ -1707,15 +2055,23 @@ export class FieldFixService {
       reason_for_return: remarks || null
     });
     if (ff.created_by != null) {
-      await FieldFixService._bulkNotifySafe([ff.created_by], {
-        type: 'field_fix_returned',
-        title: `Field fix returned: ${ff.name || 'Field fix'}`,
-        message: `A QM approver returned this field fix for edits.`,
-        field_fix_id: id,
-        link: `/field-fixes/${id}`,
-        metadata: { field_fix_status: prevStatus },
-      });
+      await FieldFixService._bulkNotifySafe(
+        [ff.created_by],
+        {
+          type: 'field_fix_returned',
+          title: `Field fix returned: ${ff.name || 'Field fix'}`,
+          message: `A QM approver returned this field fix for edits.`,
+          field_fix_id: id,
+          link: `/field-fixes/${id}`,
+          metadata: { field_fix_status: prevStatus },
+        },
+        { suppressEmail: true }
+      );
     }
+    const freshReturn = await FieldFixModel.findById(id);
+    void sendForEvent('qm_return_to_creator', freshReturn || updated, {
+      remarks: remarks || '',
+    }).catch((e) => log.error('QM return email failed', { err: e }));
     return updated;
   }
 
@@ -1725,10 +2081,233 @@ export class FieldFixService {
     return FieldFixModel.getApprovalHistory(id);
   }
 
+  static async getFieldFixVersions(id, user = null, scope = {}) {
+    return FieldFixVersionSnapshotService.listVersions(id, user, scope);
+  }
+
+  static async getFieldFixVersionSnapshot(id, versionLabel, user = null, scope = {}) {
+    return FieldFixVersionSnapshotService.getVersionSnapshot(id, versionLabel, user, scope);
+  }
+
+  static async getFieldFixVersionDiff(id, versionLabel, user = null, scope = {}) {
+    return FieldFixVersionSnapshotService.getVersionDiff(id, versionLabel, user, scope);
+  }
+
   static async getRegionReleases(id) {
     const ff = await FieldFixModel.findById(id);
     if (!ff) throw new Error('Field fix not found');
     return FieldFixModel.getRegionReleases(id);
+  }
+
+  /**
+   * RO users may only see region releases that CS has explicitly released to RC,
+   * scoped to their WSC region(s). Other roles receive the full release list.
+   */
+  static async getRegionReleasesForUser(id, user = null, scope = {}) {
+    const releases = await this.getRegionReleases(id);
+    const branch = effectivePortalBranch(user, scope.portal_role ?? scope.portalRole ?? null);
+    if (branch !== 'ro' || !isRcPortalUser(user)) {
+      return releases;
+    }
+
+    const rcRegionId = scope.rc_region_id ?? scope.rcRegionId ?? null;
+    let regionIds = [];
+    if (rcRegionId != null && String(rcRegionId).trim() !== '') {
+      regionIds = await FieldFixModel.resolveRcRegionParamToIds(rcRegionId);
+    } else {
+      regionIds = await resolveAssignedRcRegionIds(user);
+    }
+    const allowed = new Set(regionIds.map(String).filter(Boolean));
+    if (allowed.size === 0) return [];
+
+    return releases.filter(
+      (r) => r.released_to_rc_at && allowed.has(String(r.region_id)),
+    );
+  }
+
+  /**
+   * WSC region UUIDs an RO user may access: in their assigned/header scope AND
+   * explicitly released to RC by CS Approver. Returns null for non-RO portal branch.
+   */
+  static async getRoReleasedRegionIds(
+    fieldFixId,
+    user,
+    { rcRegionId = null, portalRole = null } = {},
+  ) {
+    const branch = effectivePortalBranch(user, portalRole);
+    if (branch !== 'ro' || !isRcPortalUser(user)) {
+      return null;
+    }
+
+    let allowedRegionIds = [];
+    if (rcRegionId != null && String(rcRegionId).trim() !== '') {
+      allowedRegionIds = await FieldFixModel.resolveRcRegionParamToIds(rcRegionId);
+    } else {
+      allowedRegionIds = await resolveAssignedRcRegionIds(user);
+    }
+    allowedRegionIds = [...new Set(allowedRegionIds.map(String).filter(Boolean))];
+    if (allowedRegionIds.length === 0) {
+      return new Set();
+    }
+
+    const releases = await FieldFixModel.getRegionReleases(fieldFixId);
+    return new Set(
+      releases
+        .filter((r) => r.released_to_rc_at && allowedRegionIds.includes(String(r.region_id)))
+        .map((r) => String(r.region_id)),
+    );
+  }
+
+  /**
+   * RO: only documents CS explicitly shared per released region (legacy: all CS regional types if no manifest).
+   */
+  static async filterDocumentsForRoUser(rows, releasedRegionIds, fieldFixId) {
+    const { FieldFixDocumentShareModel } = await import('../models/FieldFixDocumentShareModel.js');
+    const csTypes = new Set(['cover_letter', 'work_order', 'vin_list', 'region_additional', 'qm_additional']);
+    const shareCache = new Map();
+
+    const sharedForRegion = async (rid) => {
+      if (shareCache.has(rid)) return shareCache.get(rid);
+      const ids = await FieldFixDocumentShareModel.listDocumentIdsByTarget(fieldFixId, {
+        regionId: rid,
+        toRole: 'RC',
+      });
+      shareCache.set(rid, ids);
+      return ids;
+    };
+
+    const out = [];
+    for (const r of rows || []) {
+      if (r.document_type === 'other') {
+        out.push(r);
+        continue;
+      }
+      const docId = String(r.id);
+      let addedViaShare = false;
+
+      // Share manifest: QM docs have no region_id but are linked per released region.
+      for (const rid of releasedRegionIds) {
+        const sharedIds = await sharedForRegion(rid);
+        if (sharedIds.length > 0 && sharedIds.includes(docId)) {
+          out.push(r);
+          addedViaShare = true;
+          break;
+        }
+      }
+      if (addedViaShare) continue;
+
+      // Legacy: no manifest — CS regional docs for released regions only.
+      const rid = r.region_id ? String(r.region_id) : null;
+      if (!rid || !releasedRegionIds.has(rid)) continue;
+      const sharedIds = await sharedForRegion(rid);
+      if (sharedIds.length === 0 && csTypes.has(r.document_type)) out.push(r);
+    }
+    return out;
+  }
+
+  /** GD: documents RC cascaded via share manifest (`other` + selected CS/QM artifacts). */
+  static async filterDocumentsForGdUser(rows, fieldFixId) {
+    const { FieldFixDocumentShareModel } = await import('../models/FieldFixDocumentShareModel.js');
+    const gdIds = new Set(await FieldFixDocumentShareModel.listGdDocumentIds(fieldFixId));
+    if (gdIds.size === 0) {
+      return (rows || []).filter((r) => r.document_type === 'other');
+    }
+    return (rows || []).filter((r) => gdIds.has(String(r.id)));
+  }
+
+  /**
+   * GD download/preview: allow only documents in the RC→GD cascade manifest.
+   */
+  static async assertGdDocumentAccess(user, portalRole, fieldFixId, documentId) {
+    const branch = effectivePortalBranch(user, portalRole);
+    if (branch !== 'gd' || !isGdPortalUser(user)) {
+      return;
+    }
+    const { FieldFixDocumentShareModel } = await import('../models/FieldFixDocumentShareModel.js');
+    const gdIds = await FieldFixDocumentShareModel.listGdDocumentIds(fieldFixId);
+    if (gdIds.length === 0) {
+      const doc = await FieldFixDocumentModel.findByIdForFieldFix(documentId, fieldFixId);
+      if (doc && doc.document_type !== 'other') {
+        const err = new Error('This document has not been released to GD yet.');
+        err.status = 403;
+        err.code = 'GD_DOCUMENTS_NOT_AVAILABLE';
+        throw err;
+      }
+      return;
+    }
+    if (!gdIds.includes(String(documentId))) {
+      const err = new Error('This document was not included in the release to GD.');
+      err.status = 403;
+      err.code = 'GD_DOCUMENTS_NOT_AVAILABLE';
+      throw err;
+    }
+  }
+
+  static async assertRoDocumentAccess(fieldFixId, user, doc, { rcRegionId = null, portalRole = null } = {}) {
+    const releasedIds = await this.getRoReleasedRegionIds(fieldFixId, user, { rcRegionId, portalRole });
+    if (!releasedIds) return;
+    const filtered = await this.filterDocumentsForRoUser([doc], releasedIds, fieldFixId);
+    if (!filtered.length) {
+      const err = new Error('This document has not been released to RC for your region scope.');
+      err.status = 403;
+      err.code = 'RC_DOCUMENTS_NOT_RELEASED';
+      throw err;
+    }
+  }
+
+  /** @deprecated use assertGdDocumentAccess */
+  static assertGdGeneratedDocumentAccess(user, portalRole, documentType) {
+    const branch = effectivePortalBranch(user, portalRole);
+    if (branch !== 'gd' || !isGdPortalUser(user)) {
+      return;
+    }
+    if (documentType === 'cover_letter' || documentType === 'work_order') {
+      const err = new Error(
+        'Cover letter and work order are prepared by QM and CS for internal use. ' +
+          'Dealer documents are provided by your Regional Center.',
+      );
+      err.status = 403;
+      err.code = 'GD_DOCUMENTS_NOT_AVAILABLE';
+      throw err;
+    }
+  }
+
+  static isGdPortalBranch(user, portalRole = null) {
+    return effectivePortalBranch(user, portalRole) === 'gd' && isGdPortalUser(user);
+  }
+
+  /**
+   * Resolve the WSC region UUID for a CS regional document download/preview.
+   * RO users are restricted to regions with `released_to_rc_at` in their scope.
+   */
+  static async resolveRoRegionalDocumentRegionId(
+    fieldFixId,
+    user,
+    { regionId = null, rcRegionId = null, portalRole = null } = {},
+  ) {
+    const branch = effectivePortalBranch(user, portalRole);
+    if (branch !== 'ro' || !isRcPortalUser(user)) {
+      return regionId ? String(regionId) : null;
+    }
+
+    const releasedIds = await this.getRoReleasedRegionIds(fieldFixId, user, { rcRegionId, portalRole });
+    if (!releasedIds || releasedIds.size === 0) {
+      const err = new Error('Documents have not been released to RC for this region');
+      err.status = 403;
+      throw err;
+    }
+
+    if (regionId != null && String(regionId).trim() !== '') {
+      const rid = String(regionId).trim();
+      if (!releasedIds.has(rid)) {
+        const err = new Error('Documents have not been released to RC for this region');
+        err.status = 403;
+        throw err;
+      }
+      return rid;
+    }
+
+    return [...releasedIds][0];
   }
 
   static async upsertRegionRelease(id, regionId, data, actingUser = null) {
@@ -1825,6 +2404,9 @@ export class FieldFixService {
       link: `/field-fixes/${id}`,
       metadata: { field_fix_status: 'pending_cs_approval' },
     });
+    void sendForEvent('cs_approver_pending', updated).catch((e) =>
+      log.error('CS approver pending email failed', { err: e })
+    );
     return updated;
   }
 
@@ -1858,6 +2440,7 @@ export class FieldFixService {
       link: `/field-fixes/${id}`,
       metadata: { field_fix_status: 'pending_cshq' },
     });
+    sendForWorkflowHandoff(updated, { event: 'cs_approver_signed_off' });
     return updated;
   }
 
@@ -1892,15 +2475,22 @@ export class FieldFixService {
     });
     await FieldFixModel.clearRegionReleaseMilestones(id);
     if (ff.created_by != null) {
-      await FieldFixService._bulkNotifySafe([ff.created_by], {
-        type: 'field_fix_returned',
-        title: `CS approver returned your field fix: ${ff.name || 'Field fix'}`,
-        message: r,
-        field_fix_id: id,
-        link: `/field-fixes/${id}`,
-        metadata: { field_fix_status: 'returned_to_creator' },
-      });
+      await FieldFixService._bulkNotifySafe(
+        [ff.created_by],
+        {
+          type: 'field_fix_returned',
+          title: `CS approver returned your field fix: ${ff.name || 'Field fix'}`,
+          message: r,
+          field_fix_id: id,
+          link: `/field-fixes/${id}`,
+          metadata: { field_fix_status: 'returned_to_creator' },
+        },
+        { suppressEmail: true }
+      );
     }
+    void sendForEvent('cs_approver_return_to_creator', updated, { remarks: r }).catch((e) =>
+      log.error('CS approver return email failed', { err: e })
+    );
     return updated;
   }
 
@@ -1937,15 +2527,22 @@ export class FieldFixService {
     });
     await FieldFixModel.clearRegionReleaseMilestones(id);
     if (ff.created_by != null) {
-      await FieldFixService._bulkNotifySafe([ff.created_by], {
-        type: 'field_fix_returned',
-        title: `CS-HQ returned your field fix: ${ff.name || 'Field fix'}`,
-        message: r,
-        field_fix_id: id,
-        link: `/field-fixes/${id}`,
-        metadata: { field_fix_status: 'returned_to_creator' },
-      });
+      await FieldFixService._bulkNotifySafe(
+        [ff.created_by],
+        {
+          type: 'field_fix_returned',
+          title: `CS-HQ returned your field fix: ${ff.name || 'Field fix'}`,
+          message: r,
+          field_fix_id: id,
+          link: `/field-fixes/${id}`,
+          metadata: { field_fix_status: 'returned_to_creator' },
+        },
+        { suppressEmail: true }
+      );
     }
+    void sendForEvent('cshq_return_to_creator', updatedCshq, { remarks: r }).catch((e) =>
+      log.error('CS-HQ return email failed', { err: e })
+    );
     return updatedCshq;
   }
 
@@ -2109,6 +2706,66 @@ export class FieldFixService {
   }
 
   /**
+   * Append-only upload of dealer-facing documents RO cascades to GD (`other` rows).
+   */
+  static async uploadGdDealerDocuments(fieldFixId, files, actingUser = null, userId = null) {
+    if (!isRcPortalUser(actingUser)) {
+      const err = new Error('Only RC users can upload dealer documents');
+      err.statusCode = 403;
+      throw err;
+    }
+    if (!isAzureBlobConfigured()) {
+      const err = new Error('Azure blob storage is not configured');
+      err.statusCode = 503;
+      throw err;
+    }
+    const ff = await FieldFixModel.findById(fieldFixId);
+    if (!ff) {
+      throw new Error('Field fix not found');
+    }
+
+    const list = Array.isArray(files) ? files : [];
+    if (list.length === 0) {
+      return [];
+    }
+
+    const container = getFieldFixContainerName();
+    const inserted = [];
+    for (const file of list) {
+      if (!file?.buffer) continue;
+      if (file.size > TECH_UPLOAD_MAX_BYTES) {
+        const err = new Error('File too large (max 10MB)');
+        err.statusCode = 400;
+        throw err;
+      }
+      const mime = file.mimetype || 'application/octet-stream';
+      if (!TECH_UPLOAD_MIMES.has(mime)) {
+        const err = new Error(`Unsupported file type: ${mime}`);
+        err.statusCode = 400;
+        throw err;
+      }
+      const safe = sanitizeBlobFileName(file.originalname);
+      const blobPath = `field-fixes/${fieldFixId}/gd-dealer/${Date.now()}-${Math.round(Math.random() * 1e9)}-${safe}`;
+      await uploadBlobBuffer(container, blobPath, file.buffer, mime);
+
+      const row = await FieldFixDocumentModel.insert({
+        field_fix_id: fieldFixId,
+        region_id: null,
+        document_type: 'other',
+        file_name: file.originalname,
+        file_path: blobPath,
+        file_size: file.size,
+        mime_type: mime,
+        is_auto_generated: false,
+        created_by: userId,
+      });
+      inserted.push(row);
+    }
+
+    return inserted;
+  }
+
+  /**
    * Delete an "additional" document (qm_additional or region_additional).
    * Removes the blob and the DB row. Authz is intentionally light here -
    * controller is responsible for role/region checks. We still verify the
@@ -2123,7 +2780,11 @@ export class FieldFixService {
       err.statusCode = 404;
       throw err;
     }
-    if (doc.document_type !== 'qm_additional' && doc.document_type !== 'region_additional') {
+    if (
+      doc.document_type !== 'qm_additional' &&
+      doc.document_type !== 'region_additional' &&
+      doc.document_type !== 'other'
+    ) {
       const err = new Error('Document is not user-deletable');
       err.statusCode = 400;
       throw err;
@@ -2240,7 +2901,8 @@ export class FieldFixService {
           throw e;
         }
       }
-      const buffer = await renderWorkOrderXlsx(templateBuf, ctx);
+      const styledTemplateBuf = await ensureStyledWorkOrderTemplate(templateBuf);
+      const buffer = await renderWorkOrderXlsx(styledTemplateBuf, ctx);
       await tryPersistGeneratedDocument({
         fieldFixId: ff.id,
         docType: 'work_order',
@@ -2373,6 +3035,7 @@ export class FieldFixService {
     } = body;
 
     const countryRows = await loadCountryRows();
+    const countryById = buildCountryByIdMap(countryRows);
     const allVins = new Set();
     (Array.isArray(procedures) ? procedures : []).forEach((proc, idx) => {
       normalizeVinEntriesForProcedure(proc, idx + 1, vinDetailByProcedure, vinByProcedure).forEach((e) => {
@@ -2386,12 +3049,12 @@ export class FieldFixService {
     const masterMap = new Map(masterRows.map((r) => [String(r.vin).toUpperCase(), r]));
 
     const rows = [];
-    const unmapped = [];
+    const unmappedByVin = new Map();
 
     (Array.isArray(procedures) ? procedures : []).forEach((proc, idx) => {
       const orderNo = idx + 1;
       const entries = normalizeVinEntriesForProcedure(proc, orderNo, vinDetailByProcedure, vinByProcedure);
-      const counts = new Map();
+      const vinsByWsc = new Map();
       entries.forEach((item) => {
         if (!item.vin || invalid_vins.includes(item.vin)) return;
         const master = masterMap.get(item.vin);
@@ -2399,40 +3062,61 @@ export class FieldFixService {
           countryCode: item.countryCode,
           countryName: item.countryName,
         });
-        let countryId = null;
-        let countryRegionId = null;
-        if (uploadLookup) {
-          countryId = uploadLookup.id;
-          countryRegionId = uploadLookup.region_id;
-        } else if (master?.country_id) {
-          countryId = master.country_id;
-          countryRegionId = master.region_id;
-        }
-        const res = resolveWscForVinSync({ countryId, countryRegionId }, wscCodes);
+        const { countryId, countryRegionId, countryMarketBucketId, countryMarketBucketCode } =
+          resolveVinCountryContext(uploadLookup, master, countryById);
+        const res = resolveWscForVinSync(
+          { countryId, countryRegionId, countryMarketBucketId, countryMarketBucketCode },
+          wscCodes
+        );
         if (!res.resolved_wsc_code) {
-          unmapped.push(item.vin);
+          if (!unmappedByVin.has(item.vin)) {
+            const countryName =
+              firstNonEmptyVinMeta(
+                item.countryName,
+                master?.country_name,
+                countryId ? countryById.get(String(countryId))?.name : null
+              ) || 'Unknown country';
+            unmappedByVin.set(item.vin, {
+              vin: item.vin,
+              country_name: countryName,
+              bucket_code: countryMarketBucketCode || null,
+            });
+          }
           return;
         }
-        counts.set(res.resolved_wsc_code, (counts.get(res.resolved_wsc_code) || 0) + 1);
+        const list = vinsByWsc.get(res.resolved_wsc_code) || [];
+        list.push(item.vin);
+        vinsByWsc.set(res.resolved_wsc_code, list);
       });
 
-      counts.forEach((vinCount, wsc_code) => {
+      vinsByWsc.forEach((vins, wsc_code) => {
+        const sortedVins = [...vins].sort((a, b) => a.localeCompare(b));
         rows.push({
           wsc_code,
           order_number: orderNo,
+          field_fix_code: buildFalconFieldFixCode(wsc_code, orderNo),
           procedure: proc.description || '',
           part_number: proc.partNumber || proc.part_number || null,
           labour_hours: Number(proc.laborTime || proc.labor_time || 0),
-          vin_count: vinCount,
+          vins: sortedVins,
+          vin_count: sortedVins.length,
         });
       });
     });
 
-    rows.sort((a, b) => a.wsc_code.localeCompare(b.wsc_code) || a.order_number - b.order_number);
+    rows.sort(
+      (a, b) =>
+        a.field_fix_code.localeCompare(b.field_fix_code) ||
+        a.wsc_code.localeCompare(b.wsc_code) ||
+        a.order_number - b.order_number
+    );
+
+    const unmapped_vin_details = Array.from(unmappedByVin.values());
 
     return {
       invalid_vins,
-      unmapped_vins: Array.from(new Set(unmapped)),
+      unmapped_vins: unmapped_vin_details.map((d) => d.vin),
+      unmapped_vin_details,
       preview_rows: rows,
     };
   }
@@ -2463,9 +3147,7 @@ export class FieldFixService {
         );
       }
       if (preview.unmapped_vins.length > 0) {
-        throw new Error(
-          `Unmapped VINs (no WSC mapping): ${preview.unmapped_vins.slice(0, 5).join(', ')}${preview.unmapped_vins.length > 5 ? '...' : ''}`
-        );
+        throw new Error(formatUnmappedVinError(preview.unmapped_vin_details));
       }
 
       const created = [];
@@ -2480,10 +3162,13 @@ export class FieldFixService {
         planned_labour_cost: data.laborCost || 0,
         planned_services_cost: data.serviceCost || 0,
         planned_non_oem_cost: data.nonOemPartsCost || 0,
+        planned_jimuhi_cost:
+          data.jimuhiCost != null && data.jimuhiCost !== '' ? Number(data.jimuhiCost) : null,
       };
 
       let wasAutoApproved = false;
       if (payload.status === 'pending_fa_staff') {
+        await FieldFixService.assertCreatorProfileSignatureForSubmit(actingUser);
         payload.status = getInitialApprovalStatus(payload.status);
         wasAutoApproved = true;
       }
@@ -2548,6 +3233,9 @@ export class FieldFixService {
       for (const row of created) {
         if (row?.id) {
           const fresh = await FieldFixModel.findById(row.id);
+          if (wasAutoApproved) {
+            await FieldFixService._stampCreatorSignatureOnSubmit(fresh.id, actingUser);
+          }
           await FieldFixService._notifyWorkflowHandoffForFieldFix(fresh, { event: 'bulk_create_submit' });
         }
       }
@@ -2558,6 +3246,76 @@ export class FieldFixService {
     } finally {
       client.release();
     }
+  }
+
+  /** Outbound Falcon JSON APIs (#1 submission + #2 VIN association). */
+  static isFalconApiConfigured() {
+    return isFalconApiConfigured();
+  }
+
+  static async syncFieldFixToFalcon(fieldFix, options = {}) {
+    return falconSyncFieldFix(fieldFix, options);
+  }
+
+  static async syncFieldFixesToFalcon(fieldFixes, options = {}) {
+    return falconSyncFieldFixes(fieldFixes, options);
+  }
+
+  /** Build preview rows from persisted VINs (for re-sync by id). */
+  static async buildPreviewRowsFromFieldFix(fieldFixId) {
+    const [vins, procedures] = await Promise.all([
+      FieldFixModel.getVins(fieldFixId),
+      FieldFixModel.getProcedures(fieldFixId),
+    ]);
+    const procByStep = new Map(
+      (procedures || []).map((p) => [Number(p.step_number), p])
+    );
+    const vinsByKey = new Map();
+    for (const v of vins || []) {
+      const wsc = String(v.resolved_wsc_code || '').trim();
+      const step = Number(v.step_number);
+      const vin = String(v.vin || '').trim().toUpperCase();
+      if (!wsc || !Number.isFinite(step) || step < 1 || !vin) continue;
+      const key = `${wsc}|${step}`;
+      const list = vinsByKey.get(key) || [];
+      list.push(vin);
+      vinsByKey.set(key, list);
+    }
+
+    const rows = [];
+    for (const [key, vinList] of vinsByKey) {
+      const sep = key.lastIndexOf('|');
+      const wsc_code = key.slice(0, sep);
+      const order_number = Number(key.slice(sep + 1));
+      const proc = procByStep.get(order_number);
+      const sortedVins = [...vinList].sort((a, b) => a.localeCompare(b));
+      rows.push({
+        wsc_code,
+        order_number,
+        field_fix_code: buildFalconFieldFixCode(wsc_code, order_number),
+        procedure: proc?.description || '',
+        part_number: proc?.part_number || null,
+        labour_hours: Number(proc?.labor_time || 0),
+        vins: sortedVins,
+        vin_count: sortedVins.length,
+      });
+    }
+
+    rows.sort(
+      (a, b) =>
+        a.field_fix_code.localeCompare(b.field_fix_code) ||
+        a.wsc_code.localeCompare(b.wsc_code) ||
+        a.order_number - b.order_number
+    );
+    return rows;
+  }
+
+  static async syncFieldFixToFalconByPreviewRows(fieldFix, previewRows, options = {}) {
+    return falconSyncByPreviewRows(fieldFix, previewRows, options);
+  }
+
+  static async validateVinsWithFalcon(options = {}) {
+    return falconValidateVins(options);
   }
 
   static async patchVinValidationState(fieldFixId, body, actingUser = null) {
@@ -2692,14 +3450,23 @@ export class FieldFixService {
     }
     const title = `Field fix reminder: ${ff.name || 'Field fix'}`;
     const message = `${actedByName(actorUser) || 'A user'} requested a reminder to act on this field fix (status: ${ff.status}).`;
-    const inserted = await FieldFixService._bulkNotifySafe(userIds, {
-      type: 'field_fix_reminder',
-      title,
-      message,
-      field_fix_id: fieldFixId,
-      link: `/field-fixes/${fieldFixId}`,
-      metadata: { field_fix_status: ff.status, role_codes: codes },
-    });
+    const inserted = await FieldFixService._bulkNotifySafe(
+      userIds,
+      {
+        type: 'field_fix_reminder',
+        title,
+        message,
+        field_fix_id: fieldFixId,
+        link: `/field-fixes/${fieldFixId}`,
+        metadata: { field_fix_status: ff.status, role_codes: codes },
+      },
+      { suppressEmail: true }
+    );
+    const reminderEvent =
+      ff.status === 'archived' ? 'reminder_archive' : 'reminder_rc_gd';
+    void sendForEvent(reminderEvent, ff).catch((e) =>
+      log.error('Reminder branded email failed', { err: e })
+    );
     return { notified: inserted };
   }
 

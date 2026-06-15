@@ -1,0 +1,1132 @@
+{
+  "totals": {
+    "yellow_rows": 630,
+    "no_en_key": 15,
+    "fully_applied": 550,
+    "not_applied": 34,
+    "partially_applied": 31,
+    "intentional_override": 2
+  },
+  "gaps": [
+    {
+      "lang": "fr",
+      "type": "no_en_key",
+      "en": "Region-specific documents from CS-HQ (Cover letter, Work order per region)",
+      "expected": "Documents spécifiques à la région de CS-HQ (lettre de notification, ordre de travail par région)"
+    },
+    {
+      "lang": "fr",
+      "type": "no_en_key",
+      "en": "none found — you can still release; assign GD users to these countries to notify recipients.",
+      "expected": "aucun trouvé — vous pouvez quand même publier ; affectez des utilisateurs GD à ces pays pour notifier les destinataires."
+    },
+    {
+      "lang": "fr",
+      "type": "no_en_key",
+      "en": "Help Manual Upload",
+      "expected": "Téléversement du manuel d'aide"
+    },
+    {
+      "lang": "fr",
+      "type": "no_en_key",
+      "en": "Regional Center Master",
+      "expected": "Référentiel des centres régionaux"
+    },
+    {
+      "lang": "fr",
+      "type": "not_applied",
+      "en": "Work summary",
+      "expected": "Récapitulatif des travaux",
+      "keys": [
+        "fieldFix.labelWorkSummary",
+        "fieldFix.workSummaryLabel"
+      ],
+      "current": {
+        "fieldFix.labelWorkSummary": "Résumé du travail",
+        "fieldFix.workSummaryLabel": "Résumé du travail"
+      }
+    },
+    {
+      "lang": "fr",
+      "type": "not_applied",
+      "en": "Work summary",
+      "expected": "Récapitulatif des travaux",
+      "keys": [
+        "fieldFix.labelWorkSummary",
+        "fieldFix.workSummaryLabel"
+      ],
+      "current": {
+        "fieldFix.labelWorkSummary": "Résumé du travail",
+        "fieldFix.workSummaryLabel": "Résumé du travail"
+      }
+    },
+    {
+      "lang": "fr",
+      "type": "not_applied",
+      "en": "Field Fix Progress",
+      "expected": "Avancement des field fixes",
+      "keys": [
+        "nav.fieldFixProgress",
+        "pages.fieldFixProgress.title"
+      ],
+      "current": {
+        "nav.fieldFixProgress": "Avancement Field Fix",
+        "pages.fieldFixProgress.title": "Avancement du Field Fix"
+      }
+    },
+    {
+      "lang": "fr",
+      "type": "not_applied",
+      "en": "Field Fix Progress",
+      "expected": "Avancement du field fix",
+      "keys": [
+        "nav.fieldFixProgress",
+        "pages.fieldFixProgress.title"
+      ],
+      "current": {
+        "nav.fieldFixProgress": "Avancement Field Fix",
+        "pages.fieldFixProgress.title": "Avancement du Field Fix"
+      }
+    },
+    {
+      "lang": "fr",
+      "type": "partial",
+      "en": "Drop files here or click to browse",
+      "expected": "Déposez les fichiers ici ou cliquez pour parcourir pour parcourir.",
+      "updated_keys": [
+        "notifications.document.dropDefault"
+      ],
+      "pending_keys": [
+        "fieldFix.dropFilesBrowse"
+      ],
+      "pending_current": {
+        "fieldFix.dropFilesBrowse": "Déposez les fichiers ici ou cliquez ici pour naviguer."
+      }
+    },
+    {
+      "lang": "fr",
+      "type": "partial",
+      "en": "Kit part number",
+      "expected": "Numéro de pièce de kit",
+      "updated_keys": [
+        "fieldFix.kitPartNumber",
+        "fieldFix.labelPartNumberRequired",
+        "fieldFix.thKitPartNumber"
+      ],
+      "pending_keys": [
+        "fieldFix.codeGenChecklistKit"
+      ],
+      "pending_current": {
+        "fieldFix.codeGenChecklistKit": "Référence du kit"
+      }
+    },
+    {
+      "lang": "fr",
+      "type": "partial",
+      "en": "Kit parts",
+      "expected": "Pièces de kit",
+      "updated_keys": [
+        "fieldFix.kitPartList"
+      ],
+      "pending_keys": [
+        "fieldFix.totalKitPartsShort"
+      ],
+      "pending_current": {
+        "fieldFix.totalKitPartsShort": "Pièces kit"
+      }
+    },
+    {
+      "lang": "fr",
+      "type": "partial",
+      "en": "Mapping",
+      "expected": "Correspondance",
+      "updated_keys": [
+        "pages.mapping.title"
+      ],
+      "pending_keys": [
+        "nav.mapping"
+      ],
+      "pending_current": {
+        "nav.mapping": "Cartographie"
+      }
+    },
+    {
+      "lang": "fr",
+      "type": "partial",
+      "en": "Release Date",
+      "expected": "Date de publication",
+      "updated_keys": [
+        "notifications.detail.releaseDate",
+        "notifications.create.releaseDateLabel",
+        "fieldFix.thReleaseDate"
+      ],
+      "pending_keys": [
+        "universalSearch.releaseDate",
+        "universalSearch.filters.releaseDate",
+        "universalSearch.filters.releaseFrom",
+        "universalSearch.filters.releaseTo",
+        "notifications.csv.releaseDate"
+      ],
+      "pending_current": {
+        "universalSearch.releaseDate": "Date de diffusion",
+        "universalSearch.filters.releaseDate": "Date de diffusion",
+        "universalSearch.filters.releaseFrom": "Diffusion du",
+        "universalSearch.filters.releaseTo": "Diffusion au",
+        "notifications.csv.releaseDate": "Date publication"
+      }
+    },
+    {
+      "lang": "fr",
+      "type": "partial",
+      "en": "Releasing...",
+      "expected": "Publication…",
+      "updated_keys": [
+        "notifications.detail.releasing",
+        "notifications.modalShared.releasing"
+      ],
+      "pending_keys": [
+        "fieldFix.roReleasing"
+      ],
+      "pending_current": {
+        "fieldFix.roReleasing": "Publication en cours…"
+      }
+    },
+    {
+      "lang": "fr",
+      "type": "partial",
+      "en": "Country Mapping",
+      "expected": "Correspondance pays",
+      "updated_keys": [
+        "pages.countryMapping.title"
+      ],
+      "pending_keys": [
+        "pages.mapping.tabCountryMapping"
+      ],
+      "pending_current": {
+        "pages.mapping.tabCountryMapping": "Mappage pays"
+      }
+    },
+    {
+      "lang": "de",
+      "type": "no_en_key",
+      "en": "Region-specific documents from CS-HQ (Cover letter, Work order per region)",
+      "expected": "Regionsspezifische Dokumente von CS-HQ (Begleitschreiben, Arbeitsauftrag pro Region)"
+    },
+    {
+      "lang": "de",
+      "type": "no_en_key",
+      "en": "Help Manual Upload",
+      "expected": "Hilfe-Handbuch hochladen"
+    },
+    {
+      "lang": "de",
+      "type": "not_applied",
+      "en": "Part number",
+      "expected": "Teilenummer",
+      "keys": [
+        "fieldFix.partsPhPartNumber",
+        "fieldFix.partsThPartNumber"
+      ],
+      "current": {
+        "fieldFix.partsPhPartNumber": "Artikelnummer",
+        "fieldFix.partsThPartNumber": "Artikelnummer"
+      }
+    },
+    {
+      "lang": "de",
+      "type": "not_applied",
+      "en": "Part number",
+      "expected": "Teilenummer",
+      "keys": [
+        "fieldFix.partsPhPartNumber",
+        "fieldFix.partsThPartNumber"
+      ],
+      "current": {
+        "fieldFix.partsPhPartNumber": "Artikelnummer",
+        "fieldFix.partsThPartNumber": "Artikelnummer"
+      }
+    },
+    {
+      "lang": "de",
+      "type": "partial",
+      "en": "Order type",
+      "expected": "Auftragsart",
+      "updated_keys": [
+        "codeGeneration.kitModalOrderTypePh"
+      ],
+      "pending_keys": [
+        "fieldFix.labelOrderType",
+        "fieldFix.partsThOrderType",
+        "fieldFix.thOrderType"
+      ],
+      "pending_current": {
+        "fieldFix.labelOrderType": "Bestellart",
+        "fieldFix.partsThOrderType": "Bestellart",
+        "fieldFix.thOrderType": "Bestellart"
+      }
+    },
+    {
+      "lang": "de",
+      "type": "partial",
+      "en": "Order type",
+      "expected": "Auftragsart",
+      "updated_keys": [
+        "codeGeneration.kitModalOrderTypePh"
+      ],
+      "pending_keys": [
+        "fieldFix.labelOrderType",
+        "fieldFix.partsThOrderType",
+        "fieldFix.thOrderType"
+      ],
+      "pending_current": {
+        "fieldFix.labelOrderType": "Bestellart",
+        "fieldFix.partsThOrderType": "Bestellart",
+        "fieldFix.thOrderType": "Bestellart"
+      }
+    },
+    {
+      "lang": "de",
+      "type": "partial",
+      "en": "Order type",
+      "expected": "Auftragsart",
+      "updated_keys": [
+        "codeGeneration.kitModalOrderTypePh"
+      ],
+      "pending_keys": [
+        "fieldFix.labelOrderType",
+        "fieldFix.partsThOrderType",
+        "fieldFix.thOrderType"
+      ],
+      "pending_current": {
+        "fieldFix.labelOrderType": "Bestellart",
+        "fieldFix.partsThOrderType": "Bestellart",
+        "fieldFix.thOrderType": "Bestellart"
+      }
+    },
+    {
+      "lang": "de",
+      "type": "partial",
+      "en": "Field Fix Progress",
+      "expected": "Field-Fix-Fortschritt",
+      "updated_keys": [
+        "pages.fieldFixProgress.title"
+      ],
+      "pending_keys": [
+        "nav.fieldFixProgress"
+      ],
+      "pending_current": {
+        "nav.fieldFixProgress": "Field Fix Fortschritt"
+      }
+    },
+    {
+      "lang": "de",
+      "type": "partial",
+      "en": "Loading...",
+      "expected": "Wird geladen…",
+      "updated_keys": [
+        "universalSearch.loading",
+        "notifications.common.loading",
+        "userManagement.loading"
+      ],
+      "pending_keys": [
+        "notifications.common.loadingEllipsis",
+        "common.loading"
+      ],
+      "pending_current": {
+        "notifications.common.loadingEllipsis": "Laden…",
+        "common.loading": "Lädt…"
+      }
+    },
+    {
+      "lang": "de",
+      "type": "partial",
+      "en": "Releasing...",
+      "expected": "Wird freigegeben…",
+      "updated_keys": [
+        "notifications.modalShared.releasing",
+        "fieldFix.roReleasing"
+      ],
+      "pending_keys": [
+        "notifications.detail.releasing"
+      ],
+      "pending_current": {
+        "notifications.detail.releasing": "Wird freigegeben..."
+      }
+    },
+    {
+      "lang": "de",
+      "type": "partial",
+      "en": "Drop files here or click to browse",
+      "expected": "Dateien hier ablegen oder zum Durchsuchen klicken",
+      "updated_keys": [
+        "fieldFix.dropFilesBrowse"
+      ],
+      "pending_keys": [
+        "notifications.document.dropDefault"
+      ],
+      "pending_current": {
+        "notifications.document.dropDefault": "Dateien hier ablegen oder klicken"
+      }
+    },
+    {
+      "lang": "de",
+      "type": "partial",
+      "en": "Country Mapping",
+      "expected": "Länderzuordnung",
+      "updated_keys": [
+        "pages.countryMapping.title"
+      ],
+      "pending_keys": [
+        "pages.mapping.tabCountryMapping"
+      ],
+      "pending_current": {
+        "pages.mapping.tabCountryMapping": "Länder-Mapping"
+      }
+    },
+    {
+      "lang": "it",
+      "type": "no_en_key",
+      "en": "Technical packs RC released for your markets (per region).",
+      "expected": "Pacchetti tecnici rilasciati dall’RC per i mercati di competenza (per regione)."
+    },
+    {
+      "lang": "it",
+      "type": "no_en_key",
+      "en": "Help Manual Upload",
+      "expected": "Caricamento manuale di assistenza"
+    },
+    {
+      "lang": "it",
+      "type": "no_en_key",
+      "en": "Regional Center Master",
+      "expected": "Anagrafica centri regionali"
+    },
+    {
+      "lang": "it",
+      "type": "not_applied",
+      "en": "Kit Part Number",
+      "expected": "Numero di parte kit",
+      "keys": [
+        "codeGeneration.listThKitPartNumber",
+        "codeGeneration.kitModalKitPartNumber"
+      ],
+      "current": {
+        "codeGeneration.listThKitPartNumber": "Numero parte kit",
+        "codeGeneration.kitModalKitPartNumber": "Numero parte kit"
+      }
+    },
+    {
+      "lang": "it",
+      "type": "not_applied",
+      "en": "Kit Part Number",
+      "expected": "Numero di parte kit",
+      "keys": [
+        "codeGeneration.listThKitPartNumber",
+        "codeGeneration.kitModalKitPartNumber"
+      ],
+      "current": {
+        "codeGeneration.listThKitPartNumber": "Numero parte kit",
+        "codeGeneration.kitModalKitPartNumber": "Numero parte kit"
+      }
+    },
+    {
+      "lang": "it",
+      "type": "partial",
+      "en": "Source",
+      "expected": "Fonte di approvvigionamento di approvvigionamento",
+      "updated_keys": [
+        "codeGeneration.kitPartSource",
+        "codeGeneration.kitModalSource"
+      ],
+      "pending_keys": [
+        "fieldFix.partsPhSource",
+        "fieldFix.thSource"
+      ],
+      "pending_current": {
+        "fieldFix.partsPhSource": "Origine",
+        "fieldFix.thSource": "Origine"
+      }
+    },
+    {
+      "lang": "it",
+      "type": "partial",
+      "en": "WSC Code",
+      "expected": "Codici parte WSC",
+      "updated_keys": [
+        "fieldFix.thWscCode",
+        "codeGeneration.listThWscCode",
+        "codeGeneration.labelWscCode"
+      ],
+      "pending_keys": [
+        "universalSearch.scope.wsc"
+      ],
+      "pending_current": {
+        "universalSearch.scope.wsc": "WSC"
+      }
+    },
+    {
+      "lang": "it",
+      "type": "partial",
+      "en": "Back to list",
+      "expected": "Torna all’elenco",
+      "updated_keys": [
+        "notifications.detail.backToList",
+        "codeGeneration.listBackToListAria"
+      ],
+      "pending_keys": [
+        "fieldFix.backToList"
+      ],
+      "pending_current": {
+        "fieldFix.backToList": "Ritorna all'elenco"
+      }
+    },
+    {
+      "lang": "it",
+      "type": "partial",
+      "en": "Country",
+      "expected": "Paese",
+      "updated_keys": [
+        "universalSearch.country",
+        "universalSearch.filters.country",
+        "fieldFix.roThCountry",
+        "dashboard.country",
+        "codeGeneration.listThCountry"
+      ],
+      "pending_keys": [
+        "fieldFix.thCountry"
+      ],
+      "pending_current": {
+        "fieldFix.thCountry": "Nazione"
+      }
+    },
+    {
+      "lang": "it",
+      "type": "partial",
+      "en": "Releasing...",
+      "expected": "Rilascio in corso…",
+      "updated_keys": [
+        "notifications.modalShared.releasing",
+        "fieldFix.roReleasing"
+      ],
+      "pending_keys": [
+        "notifications.detail.releasing"
+      ],
+      "pending_current": {
+        "notifications.detail.releasing": "Rilascio in corso..."
+      }
+    },
+    {
+      "lang": "it",
+      "type": "partial",
+      "en": "Drop files here or click to browse",
+      "expected": "Trascina i file qui o fai clic per sfogliare",
+      "updated_keys": [
+        "fieldFix.dropFilesBrowse"
+      ],
+      "pending_keys": [
+        "notifications.document.dropDefault"
+      ],
+      "pending_current": {
+        "notifications.document.dropDefault": "Trascina file qui o clicca"
+      }
+    },
+    {
+      "lang": "it",
+      "type": "partial",
+      "en": "Manage Masters",
+      "expected": "Gestisci anagrafiche",
+      "updated_keys": [
+        "pages.manageMasters.title"
+      ],
+      "pending_keys": [
+        "pages.masterModel.tabManageMasters"
+      ],
+      "pending_current": {
+        "pages.masterModel.tabManageMasters": "Gestione master"
+      }
+    },
+    {
+      "lang": "es",
+      "type": "no_en_key",
+      "en": "Technical packs RC released for your markets (per region).",
+      "expected": "Paquetes técnicos publicados por RC para sus mercados (por región)."
+    },
+    {
+      "lang": "es",
+      "type": "no_en_key",
+      "en": "Region-specific documents from CS-HQ (Cover letter, Work order per region)",
+      "expected": "Documentos por región de CS-HQ (carta de notificación, orden de trabajo por región)"
+    },
+    {
+      "lang": "es",
+      "type": "no_en_key",
+      "en": "Documents released by RC",
+      "expected": "Documentos publicados por RC"
+    },
+    {
+      "lang": "es",
+      "type": "no_en_key",
+      "en": "none found — you can still release; assign GD users to these countries to notify recipients.",
+      "expected": "ninguno encontrado — aún puede publicar; asigne usuarios GD a estos países para notificar a los destinatarios."
+    },
+    {
+      "lang": "es",
+      "type": "no_en_key",
+      "en": "Help Manual Upload",
+      "expected": "Carga del manual de ayuda"
+    },
+    {
+      "lang": "es",
+      "type": "no_en_key",
+      "en": "Regional Center Master",
+      "expected": "Maestro de centros regionales"
+    },
+    {
+      "lang": "es",
+      "type": "not_applied",
+      "en": "Source",
+      "expected": "Fuente de aprovisionamiento de aprovisionamiento",
+      "keys": [
+        "fieldFix.partsPhSource",
+        "fieldFix.thSource",
+        "codeGeneration.kitPartSource",
+        "codeGeneration.kitModalSource"
+      ],
+      "current": {
+        "fieldFix.partsPhSource": "Fuente de aprovisionamiento",
+        "fieldFix.thSource": "Fuente de aprovisionamiento",
+        "codeGeneration.kitPartSource": "Fuente de suministro",
+        "codeGeneration.kitModalSource": "Fuente de suministro"
+      }
+    },
+    {
+      "lang": "es",
+      "type": "not_applied",
+      "en": "Timeline",
+      "expected": "Cronograma",
+      "keys": [
+        "fieldFix.accordionTimeline",
+        "fieldFix.sectionTimeline"
+      ],
+      "current": {
+        "fieldFix.accordionTimeline": "Línea temporal",
+        "fieldFix.sectionTimeline": "Línea temporal"
+      }
+    },
+    {
+      "lang": "es",
+      "type": "not_applied",
+      "en": "Released",
+      "expected": "Publicado",
+      "keys": [
+        "fieldFix.detailReleasedMilestone",
+        "fieldFix.pipeline.released",
+        "fieldFix.statusReleased",
+        "fieldFix.tabReleased"
+      ],
+      "current": {
+        "fieldFix.detailReleasedMilestone": "Liberado",
+        "fieldFix.pipeline.released": "Liberado",
+        "fieldFix.statusReleased": "Liberado",
+        "fieldFix.tabReleased": "Liberados"
+      }
+    },
+    {
+      "lang": "es",
+      "type": "not_applied",
+      "en": "CFT team",
+      "expected": "Equipo de CFT",
+      "keys": [
+        "fieldFix.dtCftType",
+        "fieldFix.labelCftTeam"
+      ],
+      "current": {
+        "fieldFix.dtCftType": "Equipo CFT",
+        "fieldFix.labelCftTeam": "Equipo CFT"
+      }
+    },
+    {
+      "lang": "es",
+      "type": "not_applied",
+      "en": "QM release date",
+      "expected": "Fecha de lanzamiento",
+      "keys": [
+        "fieldFix.dtQmDate",
+        "fieldFix.labelQmDate"
+      ],
+      "current": {
+        "fieldFix.dtQmDate": "Fecha de Lanzamiento",
+        "fieldFix.labelQmDate": "Fecha de Lanzamiento"
+      }
+    },
+    {
+      "lang": "es",
+      "type": "not_applied",
+      "en": "CFT team",
+      "expected": "Equipo de CFT",
+      "keys": [
+        "fieldFix.dtCftType",
+        "fieldFix.labelCftTeam"
+      ],
+      "current": {
+        "fieldFix.dtCftType": "Equipo CFT",
+        "fieldFix.labelCftTeam": "Equipo CFT"
+      }
+    },
+    {
+      "lang": "es",
+      "type": "not_applied",
+      "en": "Planned labour cost",
+      "expected": "Coste de mano de obra previsto",
+      "keys": [
+        "fieldFix.labelLaborCost",
+        "fieldFix.phLaborCost"
+      ],
+      "current": {
+        "fieldFix.labelLaborCost": "Coste de mano de obra planificado",
+        "fieldFix.phLaborCost": "Coste de mano de obra planificado"
+      }
+    },
+    {
+      "lang": "es",
+      "type": "not_applied",
+      "en": "Planned non-OEM cost",
+      "expected": "Coste previsto de materiales no OEM",
+      "keys": [
+        "fieldFix.labelNonOemCost",
+        "fieldFix.phNonOemCost"
+      ],
+      "current": {
+        "fieldFix.labelNonOemCost": "Coste previsto no OEM",
+        "fieldFix.phNonOemCost": "Coste previsto no OEM"
+      }
+    },
+    {
+      "lang": "es",
+      "type": "not_applied",
+      "en": "QM release date",
+      "expected": "Fecha de lanzamiento",
+      "keys": [
+        "fieldFix.dtQmDate",
+        "fieldFix.labelQmDate"
+      ],
+      "current": {
+        "fieldFix.dtQmDate": "Fecha de Lanzamiento",
+        "fieldFix.labelQmDate": "Fecha de Lanzamiento"
+      }
+    },
+    {
+      "lang": "es",
+      "type": "not_applied",
+      "en": "Planned services cost",
+      "expected": "Coste de servicios previstos",
+      "keys": [
+        "fieldFix.labelServiceCost",
+        "fieldFix.phServiceCost"
+      ],
+      "current": {
+        "fieldFix.labelServiceCost": "Coste de los servicios planificados",
+        "fieldFix.phServiceCost": "Coste de los servicios planificados"
+      }
+    },
+    {
+      "lang": "es",
+      "type": "not_applied",
+      "en": "Planned labour cost",
+      "expected": "Coste de mano de obra previsto",
+      "keys": [
+        "fieldFix.labelLaborCost",
+        "fieldFix.phLaborCost"
+      ],
+      "current": {
+        "fieldFix.labelLaborCost": "Coste de mano de obra planificado",
+        "fieldFix.phLaborCost": "Coste de mano de obra planificado"
+      }
+    },
+    {
+      "lang": "es",
+      "type": "not_applied",
+      "en": "Planned non-OEM cost",
+      "expected": "Coste previsto de materiales no OEM",
+      "keys": [
+        "fieldFix.labelNonOemCost",
+        "fieldFix.phNonOemCost"
+      ],
+      "current": {
+        "fieldFix.labelNonOemCost": "Coste previsto no OEM",
+        "fieldFix.phNonOemCost": "Coste previsto no OEM"
+      }
+    },
+    {
+      "lang": "es",
+      "type": "not_applied",
+      "en": "Planned services cost",
+      "expected": "Coste de servicios previstos",
+      "keys": [
+        "fieldFix.labelServiceCost",
+        "fieldFix.phServiceCost"
+      ],
+      "current": {
+        "fieldFix.labelServiceCost": "Coste de los servicios planificados",
+        "fieldFix.phServiceCost": "Coste de los servicios planificados"
+      }
+    },
+    {
+      "lang": "es",
+      "type": "not_applied",
+      "en": "Released to GD",
+      "expected": "Publicado en GD",
+      "keys": [
+        "notifications.status.released_to_gd",
+        "fieldFix.roStepReleasedToGd"
+      ],
+      "current": {
+        "notifications.status.released_to_gd": "Publicado a GD",
+        "fieldFix.roStepReleasedToGd": "Liberado a GD"
+      }
+    },
+    {
+      "lang": "es",
+      "type": "not_applied",
+      "en": "Timeline",
+      "expected": "Cronograma",
+      "keys": [
+        "fieldFix.accordionTimeline",
+        "fieldFix.sectionTimeline"
+      ],
+      "current": {
+        "fieldFix.accordionTimeline": "Línea temporal",
+        "fieldFix.sectionTimeline": "Línea temporal"
+      }
+    },
+    {
+      "lang": "es",
+      "type": "not_applied",
+      "en": "Released",
+      "expected": "Publicado",
+      "keys": [
+        "fieldFix.detailReleasedMilestone",
+        "fieldFix.pipeline.released",
+        "fieldFix.statusReleased",
+        "fieldFix.tabReleased"
+      ],
+      "current": {
+        "fieldFix.detailReleasedMilestone": "Liberado",
+        "fieldFix.pipeline.released": "Liberado",
+        "fieldFix.statusReleased": "Liberado",
+        "fieldFix.tabReleased": "Liberados"
+      }
+    },
+    {
+      "lang": "es",
+      "type": "not_applied",
+      "en": "Released",
+      "expected": "Publicados",
+      "keys": [
+        "fieldFix.detailReleasedMilestone",
+        "fieldFix.pipeline.released",
+        "fieldFix.statusReleased",
+        "fieldFix.tabReleased"
+      ],
+      "current": {
+        "fieldFix.detailReleasedMilestone": "Liberado",
+        "fieldFix.pipeline.released": "Liberado",
+        "fieldFix.statusReleased": "Liberado",
+        "fieldFix.tabReleased": "Liberados"
+      }
+    },
+    {
+      "lang": "es",
+      "type": "not_applied",
+      "en": "Release to RC",
+      "expected": "Publicación en RC",
+      "keys": [
+        "notifications.actions.releaseToRO",
+        "notifications.fieldFix.listSendAction",
+        "notifications.modalRo.title",
+        "fieldFix.thReleaseToRo"
+      ],
+      "current": {
+        "notifications.actions.releaseToRO": "Publicar a RO",
+        "notifications.fieldFix.listSendAction": "Publicar a RO",
+        "notifications.modalRo.title": "Publicar a RO",
+        "fieldFix.thReleaseToRo": "Liberación a RO"
+      }
+    },
+    {
+      "lang": "es",
+      "type": "not_applied",
+      "en": "Field Fix Progress",
+      "expected": "Progreso de field fix",
+      "keys": [
+        "nav.fieldFixProgress",
+        "pages.fieldFixProgress.title"
+      ],
+      "current": {
+        "nav.fieldFixProgress": "Progreso Field Fix",
+        "pages.fieldFixProgress.title": "Progreso del Field Fix"
+      }
+    },
+    {
+      "lang": "es",
+      "type": "not_applied",
+      "en": "Release to RC",
+      "expected": "Publicar en RC",
+      "keys": [
+        "notifications.actions.releaseToRO",
+        "notifications.fieldFix.listSendAction",
+        "notifications.modalRo.title",
+        "fieldFix.thReleaseToRo"
+      ],
+      "current": {
+        "notifications.actions.releaseToRO": "Publicar a RO",
+        "notifications.fieldFix.listSendAction": "Publicar a RO",
+        "notifications.modalRo.title": "Publicar a RO",
+        "fieldFix.thReleaseToRo": "Liberación a RO"
+      }
+    },
+    {
+      "lang": "es",
+      "type": "not_applied",
+      "en": "Release to CS",
+      "expected": "Publicar en CS",
+      "keys": [
+        "notifications.detail.releaseToCs",
+        "notifications.detail.confirmCsTitle"
+      ],
+      "current": {
+        "notifications.detail.releaseToCs": "Publicar a CS",
+        "notifications.detail.confirmCsTitle": "Publicar a CS"
+      }
+    },
+    {
+      "lang": "es",
+      "type": "not_applied",
+      "en": "Release to CS",
+      "expected": "Publicar en CS",
+      "keys": [
+        "notifications.detail.releaseToCs",
+        "notifications.detail.confirmCsTitle"
+      ],
+      "current": {
+        "notifications.detail.releaseToCs": "Publicar a CS",
+        "notifications.detail.confirmCsTitle": "Publicar a CS"
+      }
+    },
+    {
+      "lang": "es",
+      "type": "not_applied",
+      "en": "RC review",
+      "expected": "Revisión de RC",
+      "keys": [
+        "notifications.fieldFix.detail.timelineRo",
+        "notifications.fieldFix.detail.roSectionTitle"
+      ],
+      "current": {
+        "notifications.fieldFix.detail.timelineRo": "Revisión RO",
+        "notifications.fieldFix.detail.roSectionTitle": "Revisión RO"
+      }
+    },
+    {
+      "lang": "es",
+      "type": "not_applied",
+      "en": "Release to RC",
+      "expected": "Publicar en RC",
+      "keys": [
+        "notifications.actions.releaseToRO",
+        "notifications.fieldFix.listSendAction",
+        "notifications.modalRo.title",
+        "fieldFix.thReleaseToRo"
+      ],
+      "current": {
+        "notifications.actions.releaseToRO": "Publicar a RO",
+        "notifications.fieldFix.listSendAction": "Publicar a RO",
+        "notifications.modalRo.title": "Publicar a RO",
+        "fieldFix.thReleaseToRo": "Liberación a RO"
+      }
+    },
+    {
+      "lang": "es",
+      "type": "not_applied",
+      "en": "Released to GD",
+      "expected": "Publicado en GD",
+      "keys": [
+        "notifications.status.released_to_gd",
+        "fieldFix.roStepReleasedToGd"
+      ],
+      "current": {
+        "notifications.status.released_to_gd": "Publicado a GD",
+        "fieldFix.roStepReleasedToGd": "Liberado a GD"
+      }
+    },
+    {
+      "lang": "es",
+      "type": "not_applied",
+      "en": "Field Fix Progress",
+      "expected": "Progreso del field fix",
+      "keys": [
+        "nav.fieldFixProgress",
+        "pages.fieldFixProgress.title"
+      ],
+      "current": {
+        "nav.fieldFixProgress": "Progreso Field Fix",
+        "pages.fieldFixProgress.title": "Progreso del Field Fix"
+      }
+    },
+    {
+      "lang": "es",
+      "type": "partial",
+      "en": "Child parts",
+      "expected": "Subpiezas",
+      "updated_keys": [
+        "fieldFix.thNoOfParts",
+        "fieldFix.totalChildParts"
+      ],
+      "pending_keys": [
+        "codeGeneration.kitModalChildParts"
+      ],
+      "pending_current": {
+        "codeGeneration.kitModalChildParts": "Piezas hijas"
+      }
+    },
+    {
+      "lang": "es",
+      "type": "partial",
+      "en": "Source",
+      "expected": "Fuente de aprovisionamiento",
+      "updated_keys": [
+        "fieldFix.partsPhSource",
+        "fieldFix.thSource"
+      ],
+      "pending_keys": [
+        "codeGeneration.kitPartSource",
+        "codeGeneration.kitModalSource"
+      ],
+      "pending_current": {
+        "codeGeneration.kitPartSource": "Fuente de suministro",
+        "codeGeneration.kitModalSource": "Fuente de suministro"
+      }
+    },
+    {
+      "lang": "es",
+      "type": "partial",
+      "en": "Done",
+      "expected": "Aceptar",
+      "updated_keys": [
+        "fieldFix.listPopoverDone",
+        "codeGeneration.kitModalDone"
+      ],
+      "pending_keys": [
+        "fieldFix.roStepStatusDone",
+        "codeGeneration.listDone"
+      ],
+      "pending_current": {
+        "fieldFix.roStepStatusDone": "Hecho",
+        "codeGeneration.listDone": "Hecho"
+      }
+    },
+    {
+      "lang": "es",
+      "type": "partial",
+      "en": "MFTBC accounting order",
+      "expected": "Pedido contable MFTBC",
+      "updated_keys": [
+        "fieldFix.mftbcOrderLabel"
+      ],
+      "pending_keys": [
+        "fieldFix.codeGenChecklistAccounting"
+      ],
+      "pending_current": {
+        "fieldFix.codeGenChecklistAccounting": null
+      }
+    },
+    {
+      "lang": "es",
+      "type": "partial",
+      "en": "Releasing…",
+      "expected": "Publicando…",
+      "updated_keys": [
+        "notifications.detail.releasing",
+        "notifications.modalShared.releasing"
+      ],
+      "pending_keys": [
+        "fieldFix.roReleasing"
+      ],
+      "pending_current": {
+        "fieldFix.roReleasing": "Liberando…"
+      }
+    },
+    {
+      "lang": "es",
+      "type": "partial",
+      "en": "Release Date",
+      "expected": "Fecha de publicación",
+      "updated_keys": [
+        "notifications.detail.releaseDate",
+        "notifications.create.releaseDateLabel"
+      ],
+      "pending_keys": [
+        "universalSearch.releaseDate",
+        "universalSearch.filters.releaseDate",
+        "universalSearch.filters.releaseFrom",
+        "universalSearch.filters.releaseTo",
+        "notifications.csv.releaseDate",
+        "fieldFix.thReleaseDate"
+      ],
+      "pending_current": {
+        "universalSearch.releaseDate": "Fecha de liberación",
+        "universalSearch.filters.releaseDate": "Fecha de liberación",
+        "universalSearch.filters.releaseFrom": "Liberación desde",
+        "universalSearch.filters.releaseTo": "Liberación hasta",
+        "notifications.csv.releaseDate": "Fecha publicación",
+        "fieldFix.thReleaseDate": "Fecha de liberación"
+      }
+    },
+    {
+      "lang": "es",
+      "type": "partial",
+      "en": "Releasing...",
+      "expected": "Publicando…",
+      "updated_keys": [
+        "notifications.detail.releasing",
+        "notifications.modalShared.releasing"
+      ],
+      "pending_keys": [
+        "fieldFix.roReleasing"
+      ],
+      "pending_current": {
+        "fieldFix.roReleasing": "Liberando…"
+      }
+    },
+    {
+      "lang": "es",
+      "type": "partial",
+      "en": "Drop files here or click to browse",
+      "expected": "Suelte los archivos aquí o haga clic para examinar",
+      "updated_keys": [
+        "fieldFix.dropFilesBrowse"
+      ],
+      "pending_keys": [
+        "notifications.document.dropDefault"
+      ],
+      "pending_current": {
+        "notifications.document.dropDefault": "Suelte archivos aquí o haga clic"
+      }
+    },
+    {
+      "lang": "es",
+      "type": "partial",
+      "en": "Country Mapping",
+      "expected": "Asignación de países",
+      "updated_keys": [
+        "pages.countryMapping.title"
+      ],
+      "pending_keys": [
+        "pages.mapping.tabCountryMapping"
+      ],
+      "pending_current": {
+        "pages.mapping.tabCountryMapping": "Mapeo de países"
+      }
+    }
+  ]
+}

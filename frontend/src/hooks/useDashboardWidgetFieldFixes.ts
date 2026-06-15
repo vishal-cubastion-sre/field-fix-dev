@@ -4,9 +4,8 @@ import { api } from "../lib/api";
 import type { FieldFixPagedScope } from "./useFieldFixPagedQuery";
 
 /**
- * Loads field fixes for dashboard charts/tables that still aggregate client-side
- * (campaign comparison, budget monitoring cards). Kept separate from the paged
- * Field Fix List to avoid loading the full list on every app navigation.
+ * Loads lightweight field-fix rows for dashboard widgets (campaign charts, filters).
+ * Uses /widget-summary (no VIN LATERAL joins). Kept separate from the paged list.
  */
 export function useDashboardWidgetFieldFixes(listScope: FieldFixPagedScope) {
   const [fieldFixes, setFieldFixes] = useState<FieldFix[]>([]);
@@ -20,7 +19,11 @@ export function useDashboardWidgetFieldFixes(listScope: FieldFixPagedScope) {
     const gdCountry = listScope.portalRole === "gd" ? listScope.gdCountry || undefined : undefined;
 
     void api.fieldFixes
-      .getAll(roRegion, gdCountry, listScope.portalRole)
+      .getWidgetSummary({
+        portal_role: listScope.portalRole,
+        rc_region_id: roRegion,
+        gd_country: gdCountry,
+      })
       .then((data) => {
         if (!cancelled) setFieldFixes(data.map(mapDbToFieldFix));
       })

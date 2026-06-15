@@ -107,4 +107,8 @@ router.get('/legacy-import/runs', C.legacyImportListRuns);
 router.get('/legacy-import/runs/:id', C.legacyImportGetRun);
 router.post('/legacy-import/runs/:id/cancel', C.legacyImportCancel);
 
+// ---------- D2S KPI blob ingest (dashboard) ----------
+router.get('/d2s-kpi/status', C.getD2sKpiIngestStatus);
+router.post('/d2s-kpi/ingest', C.ingestD2sKpiBlob);
+
 export default router;

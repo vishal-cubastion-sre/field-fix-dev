@@ -13,6 +13,7 @@ const HISTORY_ROLE_LABELS: Record<string, string> = {
   CSHQ: "CS-HQ",
   RC: "RO",
   GD: "GD",
+  FALCON: "Falcon",
 };
 
 export function normalizeRoleLabel(raw: string | null | undefined): string {

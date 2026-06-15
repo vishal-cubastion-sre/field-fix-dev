@@ -2,7 +2,22 @@ import { useState, useEffect, useMemo, useCallback, Fragment, type ReactNode } f
 import { useNavigate } from "react-router-dom";
 import { FieldFix } from "../../App";
 import { api } from "../../../lib/api";
-import type { FieldFixPart, ApprovalHistoryEntry, Region, FieldFixDocument, RegionReleaseEntry } from "../../../lib/api";
+import type {
+  FieldFixPart,
+  ApprovalHistoryEntry,
+  Region,
+  Country,
+  FieldFixDocument,
+  RegionReleaseEntry,
+} from "../../../lib/api";
+import {
+  deriveValidRegions,
+  resolveRegionIdFromVinRow,
+} from "../../utils/csRegionSegregation";
+import { useFieldFixApprovalHistory } from "../../../hooks/useFieldFixApprovalHistory";
+import { useFieldFixPartDescriptions } from "../../../hooks/useFieldFixPartDescriptions";
+import { resolveCsDocumentRegionId } from "../../../utils/csDocumentRegion";
+import DocumentsTabV2 from "../field-fix/DocumentsTabV2";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Badge } from "../ui/badge";
@@ -50,6 +65,7 @@ import { toast } from "sonner";
 import {
   DocumentPreview,
   StandardVinTable,
+  PaginatedStandardVinTable,
   normalizeToStandardVinRow,
   FieldFixPartsPanel,
   FieldFixVehicleDetailPanel,
@@ -63,6 +79,7 @@ import { ApprovalRemarksList } from "../field-fix/ApprovalRemarksList";
 import { mapApiProceduresToWork } from "../field-fix/mapApiProcedures";
 import { buildVersionTimeline } from "../field-fix/buildVersionTimeline";
 import { VersionHistoryDialog } from "../VersionHistoryDialog";
+import { FieldFixVersionViewerDialog } from "../field-fix/FieldFixVersionViewerDialog";
 import { cn } from "../ui/utils";
 import "../../../modules/user-management/styles/Common.css";
 import "../CreateFieldFix.css";
@@ -99,55 +116,6 @@ const CSHQ_STATUS_LABEL_KEYS: Record<string, string> = {
   returned_to_creator: "statusReturnedToCreator",
 };
 
-/** Legacy SC/RC/FC slot order (pre-BRD alignment). */
-const WSC_SLOT_REGION_CODES = ["AME", "APAC", "DOM", "EU", "MEA", "RIZON"] as const;
-
-/** BRD §1.6 bucket code → CS `regions.code` for document routing chips (approximate). */
-function brdWscBucketToRegionCode(bucket: string): string | null {
-  const m: Record<string, string> = {
-    C10: "AME",
-    C11: "APAC",
-    C12: "APAC",
-    C13: "APAC",
-    C14: "EU",
-    C00: "APAC",
-  };
-  return m[bucket] ?? null;
-}
-
-function regionsFromCampaignWscTokens(wscTokens: string[], allRegions: Region[]): Region[] {
-  const byId = new Map<string, Region>();
-  for (const piece of wscTokens) {
-    const raw = String(piece).trim();
-    const brd = /^(C1[0-4]|C00)(\d{3})$/i.exec(raw);
-    if (brd) {
-      const rc = brdWscBucketToRegionCode(brd[1].toUpperCase());
-      if (rc) {
-        const r = allRegions.find((x) => String(x.code ?? "").trim() === rc);
-        if (r) byId.set(r.id, r);
-      }
-      continue;
-    }
-    const m = /^(SC|RC|FC)(\d{2})$/i.exec(raw);
-    if (m) {
-      const idx = parseInt(m[2], 10);
-      if (idx >= 0 && idx < WSC_SLOT_REGION_CODES.length) {
-        const code = WSC_SLOT_REGION_CODES[idx];
-        const r = allRegions.find((x) => String(x.code ?? "").trim() === code);
-        if (r) byId.set(r.id, r);
-      }
-    }
-  }
-  return [...byId.values()];
-}
-
-function regionIdFromVinApiRow(row: Record<string, unknown>): string | null {
-  const rid =
-    row.effective_region_id ?? row.vin_region_id ?? row.country_region_id ?? row.effectiveRegionId;
-  if (rid == null || String(rid).trim() === "") return null;
-  return String(rid);
-}
-
 function formatMoney(n: number | undefined | null): string {
   if (n == null || Number.isNaN(Number(n))) return "—";
   return new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(Number(n));
@@ -173,90 +141,21 @@ type CsDocViewerState =
   | { kind: "vin_list" }
   | { kind: "uploaded"; doc: FieldFixDocument };
 
-function DocumentThumbnailMock({ variant }: { variant: "letter" | "form" | "sheet" }) {
-  return (
-    <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-b from-[#F8FAFC] via-white to-[#F8FAFC] p-3">
-      <div
-        className={cn(
-          "flex w-[84%] max-w-[156px] flex-col overflow-hidden rounded-[6px] border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(16,24,40,0.08)]",
-          variant === "sheet" ? "aspect-[1.2/1]" : "aspect-[1.28/1]",
-        )}
-      >
-        {variant === "letter" && (
-          <>
-            <div className="h-1.5 shrink-0 bg-[#D80C0C]/85" />
-            <div className="flex min-h-0 flex-1 flex-col gap-1.5 p-2">
-              <div className="h-1.5 w-2/3 rounded bg-slate-200" />
-              <div className="h-1 w-full rounded bg-slate-100" />
-              <div className="h-1 w-[92%] rounded bg-slate-100" />
-              <div className="h-1 w-[84%] rounded bg-slate-100" />
-              <div className="mt-auto grid grid-cols-2 gap-1 pt-1">
-                <div className="h-8 rounded border border-slate-200/70 bg-slate-50" />
-                <div className="h-8 rounded border border-slate-200/70 bg-slate-50" />
-              </div>
-            </div>
-          </>
-        )}
-        {variant === "form" && (
-          <div className="flex min-h-0 flex-1 flex-col gap-1 p-2 overflow-hidden">
-            <div className="flex gap-1">
-              <div className="h-1.5 flex-1 rounded bg-slate-200" />
-              <div className="h-1.5 w-7 rounded bg-slate-200/90" />
-            </div>
-            {[1, 2, 3, 4].map((i) => (
-              <div key={i} className="flex gap-1">
-                <div className="h-1.5 flex-1 rounded bg-slate-100" />
-                <div className="h-1.5 w-8 shrink-0 rounded bg-slate-200/80" />
-              </div>
-            ))}
-            <div className="mt-auto space-y-1 pt-1">
-              <div className="h-8 rounded border border-slate-200/70 bg-slate-50" />
-              <div className="h-5 rounded border border-slate-200/70 bg-slate-50" />
-            </div>
-          </div>
-        )}
-        {variant === "sheet" && (
-          <div className="grid min-h-0 flex-1 grid-cols-4 content-start gap-0.5 p-1.5">
-            {Array.from({ length: 16 }).map((_, i) => (
-              <div key={i} className="h-2 rounded-[2px] border border-slate-200/60 bg-slate-100" />
-            ))}
-          </div>
-        )}
-        <p className="shrink-0 border-t border-slate-100 bg-slate-50/80 py-1 text-center text-[8px] font-medium tracking-wide text-slate-400">
-          Preview
-        </p>
-      </div>
-    </div>
-  );
-}
-
 function CompactDocumentCard({
   fileName,
-  thumbnailVariant,
   onView,
   onDownload,
   downloadDisabled,
 }: {
   fileName: string;
-  thumbnailVariant: "letter" | "form" | "sheet";
   onView: () => void;
   onDownload: () => void;
   downloadDisabled?: boolean;
 }) {
   return (
     <div className="flex flex-col overflow-hidden rounded-xl border border-[#E4E7EC] bg-white shadow-[0_1px_3px_rgba(16,24,40,0.08)]">
-      <button
-        type="button"
-        onClick={onView}
-        className="relative h-[112px] w-full border-b border-[#EEF2F6] text-left outline-none focus-visible:ring-2 focus-visible:ring-[#D80C0C]/25 focus-visible:ring-inset"
-      >
-        <DocumentThumbnailMock variant={thumbnailVariant} />
-      </button>
-      <div
-        className="flex items-center gap-2 bg-white px-2.5 py-2"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <FileText className="h-3.5 w-3.5 shrink-0 text-slate-500" aria-hidden />
+      <div className="flex items-center gap-2 px-2.5 py-2.5">
+        <FileText className="h-4 w-4 shrink-0 text-slate-500" aria-hidden />
         <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-slate-800" title={fileName}>
           {fileName}
         </span>
@@ -267,10 +166,7 @@ function CompactDocumentCard({
             size="icon"
             className="h-6.5 w-6.5 border-slate-200 bg-[#F8FAFC] text-slate-600 hover:bg-slate-100"
             disabled={downloadDisabled}
-            onClick={(e) => {
-              e.stopPropagation();
-              onDownload();
-            }}
+            onClick={onDownload}
             aria-label={`Download ${fileName}`}
           >
             <FileDown className="h-3.5 w-3.5" />
@@ -280,10 +176,7 @@ function CompactDocumentCard({
             variant="outline"
             size="icon"
             className="h-6.5 w-6.5 border-slate-200 bg-[#F8FAFC] text-slate-600 hover:bg-slate-100"
-            onClick={(e) => {
-              e.stopPropagation();
-              onView();
-            }}
+            onClick={onView}
             aria-label={`View ${fileName}`}
           >
             <Eye className="h-3.5 w-3.5" />
@@ -351,20 +244,6 @@ function ReviewStatCard({
   );
 }
 
-function ReviewMiniDocCard({ fileName }: { fileName: string }) {
-  return (
-    <div className="inline-flex items-center gap-3 rounded-xl border border-[#E6EAF0] bg-white px-3 py-2 shadow-[0_1px_2px_rgba(16,24,40,0.05)]">
-      <div className="flex h-11 w-14 items-center justify-center rounded-md border border-[#EAECF0] bg-[#F8FAFC]">
-        <FileText className="h-4 w-4 text-[#667085]" />
-      </div>
-      <div className="min-w-0">
-        <p className="truncate text-xs font-medium text-[#344054]">{fileName}</p>
-        <p className="mt-0.5 text-[11px] text-[#667085]">Generated document</p>
-      </div>
-    </div>
-  );
-}
-
 export function CSHQFieldFixDetail({ fieldFix, onBack, onRefresh }: CSHQFieldFixDetailProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -372,13 +251,16 @@ export function CSHQFieldFixDetail({ fieldFix, onBack, onRefresh }: CSHQFieldFix
   const [activeReviewTab, setActiveReviewTab] = useState("overview");
   const [csDocViewer, setCsDocViewer] = useState<CsDocViewerState>(null);
   const [showVersionHistory, setShowVersionHistory] = useState(false);
+  const [viewingVersion, setViewingVersion] = useState<string | null>(null);
   const [parts, setParts] = useState<FieldFixPart[]>([]);
   const [partsLoading, setPartsLoading] = useState(false);
-  const [approvalHistory, setApprovalHistory] = useState<ApprovalHistoryEntry[]>([]);
+  const { approvalHistory, fetchApprovalHistory } = useFieldFixApprovalHistory(fieldFix?.id);
+  const { resolveDescription } = useFieldFixPartDescriptions(fieldFix.cftNumber);
   const [actionLoading, setActionLoading] = useState(false);
   const [showHoldModal, setShowHoldModal] = useState(false);
   const [holdRemarks, setHoldRemarks] = useState("");
   const [regions, setRegions] = useState<Region[]>([]);
+  const [countries, setCountries] = useState<Country[]>([]);
   const [regionsLoading, setRegionsLoading] = useState(false);
   const [documentReadyRegions, setDocumentReadyRegions] = useState<Set<string>>(new Set());
   const [releasedToApproverRegions, setReleasedToApproverRegions] = useState<Set<string>>(new Set());
@@ -395,6 +277,7 @@ export function CSHQFieldFixDetail({ fieldFix, onBack, onRefresh }: CSHQFieldFix
   const [vinAccordionOpen, setVinAccordionOpen] = useState(true);
   const [vinPage, setVinPage] = useState(1);
   const vinPageSize = 10;
+  const [regionVinPages, setRegionVinPages] = useState<Record<string, number>>({});
   const [step3RegionAccordionId, setStep3RegionAccordionId] = useState<string | null>(null);
   const [step4OpenRegionId, setStep4OpenRegionId] = useState<string | null>(null);
   const [step4AutoOpened, setStep4AutoOpened] = useState(false);
@@ -416,42 +299,16 @@ export function CSHQFieldFixDetail({ fieldFix, onBack, onRefresh }: CSHQFieldFix
       : [];
   }, [fieldFix.wscCode]);
 
-  const validRegions = useMemo(() => {
-    const affected = fieldFix.vinAffectedRegionIds;
-    const fromRows = new Set<string>();
-    const rawVin = Array.isArray(fieldFix.vinRows) ? fieldFix.vinRows : [];
-    for (const row of rawVin) {
-      const id = regionIdFromVinApiRow(row as Record<string, unknown>);
-      if (id) fromRows.add(id);
-    }
-    const merged = new Set<string>();
-    if (Array.isArray(affected)) affected.forEach((id) => merged.add(String(id)));
-    fromRows.forEach((id) => merged.add(id));
-    if (merged.size > 0) {
-      return regions.filter((r) => merged.has(r.id));
-    }
-
-    const wscTokens = wscCodesList
-      .flatMap((w) => w.split(/[,\s;]+/))
-      .map((t) => t.trim())
-      .filter(Boolean);
-    const fromSlots = regionsFromCampaignWscTokens(wscTokens, regions);
-    if (fromSlots.length > 0) return fromSlots;
-
-    if (wscCodesList.length === 0) return regions;
-    // Legacy: WSC tokens like AME009 that embed `regions.code`.
-    const filtered = regions.filter((r) => {
-      if (!r.code) return false;
-      const rc = r.code.trim();
-      return wscTokens.some((token) => {
-        const t = token.trim();
-        if (t.length < 2) return false;
-        const rest = t.substring(1);
-        return t.includes(rc) || rest.startsWith(rc);
-      });
-    });
-    return filtered;
-  }, [regions, wscCodesList, fieldFix.vinAffectedRegionIds, fieldFix.vinRows]);
+  const validRegions = useMemo(
+    () =>
+      deriveValidRegions({
+        regions,
+        vinAffectedRegionIds: fieldFix.vinAffectedRegionIds,
+        vinRows: fieldFix.vinRows,
+        countries,
+      }),
+    [regions, fieldFix.vinAffectedRegionIds, fieldFix.vinRows, countries],
+  );
 
   useEffect(() => {
     if (!fieldFix?.id || fieldFix.partsNotApplicable) return;
@@ -488,20 +345,18 @@ export function CSHQFieldFixDetail({ fieldFix, onBack, onRefresh }: CSHQFieldFix
     });
   }, [fieldFix?.id, fieldFix]);
 
-  const fetchApprovalHistory = useCallback(() => {
-    if (!fieldFix?.id) return;
-    api.fieldFixes.getApprovalHistory(fieldFix.id)
-      .then((data) => setApprovalHistory(Array.isArray(data) ? data : []))
-      .catch(() => setApprovalHistory([]));
-  }, [fieldFix?.id]);
-
-  useEffect(() => {
-    fetchApprovalHistory();
-  }, [fetchApprovalHistory]);
-
   useEffect(() => {
     setRegionsLoading(true);
-    api.master.getRegions().then(setRegions).catch(() => setRegions([])).finally(() => setRegionsLoading(false));
+    Promise.all([api.master.getRegions(), api.master.getCountries()])
+      .then(([regs, ctr]) => {
+        setRegions(regs);
+        setCountries(ctr);
+      })
+      .catch(() => {
+        setRegions([]);
+        setCountries([]);
+      })
+      .finally(() => setRegionsLoading(false));
   }, []);
 
   useEffect(() => {
@@ -587,13 +442,13 @@ export function CSHQFieldFixDetail({ fieldFix, onBack, onRefresh }: CSHQFieldFix
     for (const v of raw) {
       const rec = v as Record<string, unknown>;
       const std = normalizeToStandardVinRow(rec, { defaultCountry: fieldFix.countryName });
-      const rid = regionIdFromVinApiRow(rec);
+      const rid = resolveRegionIdFromVinRow(rec, countries);
       if (!rid) continue;
       if (!map.has(rid)) map.set(rid, []);
       map.get(rid)!.push(std);
     }
     return map;
-  }, [fieldFix.vinRows, fieldFix.countryName]);
+  }, [fieldFix.vinRows, fieldFix.countryName, countries]);
 
   const uniqueCountries = useMemo(() => {
     const s = new Set<string>();
@@ -609,6 +464,33 @@ export function CSHQFieldFixDetail({ fieldFix, onBack, onRefresh }: CSHQFieldFix
     const start = (vinPage - 1) * vinPageSize;
     return standardVinRows.slice(start, start + vinPageSize);
   }, [standardVinRows, vinPage, vinPageSize]);
+
+  useEffect(() => {
+    if (vinPage > vinTotalPages) {
+      setVinPage(vinTotalPages);
+    }
+  }, [vinPage, vinTotalPages]);
+
+  useEffect(() => {
+    setRegionVinPages((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const reg of validRegions) {
+        const count = vinRowsByRegionId.get(reg.id)?.length ?? 0;
+        const totalPages = Math.max(1, Math.ceil(count / vinPageSize));
+        const current = next[reg.id] ?? 1;
+        if (current > totalPages) {
+          next[reg.id] = totalPages;
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [validRegions, vinRowsByRegionId, vinPageSize]);
+
+  const setRegionVinPage = useCallback((regionId: string, page: number) => {
+    setRegionVinPages((prev) => ({ ...prev, [regionId]: page }));
+  }, []);
 
   const getStatusColor = (status: string): "released" | "pending" | "draft" | "returned" | "onHold" | "default" => {
     switch (status) {
@@ -701,7 +583,10 @@ export function CSHQFieldFixDetail({ fieldFix, onBack, onRefresh }: CSHQFieldFix
     if (!fieldFix?.id || !regionForPreviewConfirm) return;
     setGenerateDocsLoading(true);
     try {
-      await api.fieldFixes.generateRegionalDocuments(fieldFix.id, regionForPreviewConfirm.id);
+      await api.fieldFixes.generateRegionalDocuments(fieldFix.id, regionForPreviewConfirm.id, {
+        includeVinList: includeVinInCoverLetter,
+        includeMarketName: includeMarketInCoverLetter,
+      });
       await api.fieldFixes.upsertRegionRelease(fieldFix.id, { region_id: regionForPreviewConfirm.id, documents_generated_at: true });
       setDocumentReadyRegions((prev) => new Set(prev).add(regionForPreviewConfirm.id));
       setShowDocPreviewConfirm(false);
@@ -751,9 +636,35 @@ export function CSHQFieldFixDetail({ fieldFix, onBack, onRefresh }: CSHQFieldFix
     }
   };
 
+  const csDocumentRegionId = useMemo(
+    () =>
+      resolveCsDocumentRegionId({
+        selectedRegion: selectedRegionForDocs,
+        openRegionId: step4OpenRegionId ?? regionForPreviewConfirm?.id ?? null,
+        validRegions,
+        documentReadyRegionIds: documentReadyRegions,
+      }),
+    [
+      selectedRegionForDocs,
+      step4OpenRegionId,
+      regionForPreviewConfirm,
+      validRegions,
+      documentReadyRegions,
+    ],
+  );
+
   const handleDownload = async (type: "cover_letter" | "work_order" | "vin_list") => {
+    const regionId = csDocumentRegionId;
+    if (!regionId && validRegions.length > 1) {
+      toast.error(
+        "Select a region in the workflow before downloading regional documents.",
+      );
+      return;
+    }
     try {
-      await api.fieldFixes.downloadDocumentToFile(fieldFix.id, type);
+      await api.fieldFixes.downloadDocumentToFile(fieldFix.id, type, {
+        regionId: regionId ?? undefined,
+      });
     } catch (err) {
       console.error("Document download failed", err);
       toast.error("Could not download document");
@@ -804,13 +715,21 @@ export function CSHQFieldFixDetail({ fieldFix, onBack, onRefresh }: CSHQFieldFix
   const handleSyncFalconClick = useCallback(async () => {
     setFalconBusy(true);
     try {
-      await new Promise((res) => setTimeout(res, 700));
+      const res = await api.fieldFixes.syncFalconById(fieldFix.id);
       onRefresh?.();
-      toast.success("Falcon sync completed for this record");
+      toast.success(
+        res.message ||
+          (res.falcon_sync as { isResync?: boolean })?.isResync
+            ? "Field fix re-synced to Falcon"
+            : "Field fix synced to Falcon"
+      );
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : "Falcon sync failed";
+      toast.error(msg);
     } finally {
       setFalconBusy(false);
     }
-  }, [onRefresh]);
+  }, [fieldFix.id, onRefresh]);
 
   const handleSaveDraftClick = () => {
     toast.success("Draft preferences saved");
@@ -824,14 +743,14 @@ export function CSHQFieldFixDetail({ fieldFix, onBack, onRefresh }: CSHQFieldFix
     return kitPartGroups.filter(
       (g) =>
         g.kit.part_number.toLowerCase().includes(q) ||
-        (g.kit.description || "").toLowerCase().includes(q) ||
+        resolveDescription(g.kit).toLowerCase().includes(q) ||
         g.children.some(
           (c) =>
             c.part_number.toLowerCase().includes(q) ||
-            (c.description || "").toLowerCase().includes(q),
+            resolveDescription(c).toLowerCase().includes(q),
         ),
     );
-  }, [kitPartGroups, kitPartsPreviewSearch]);
+  }, [kitPartGroups, kitPartsPreviewSearch, resolveDescription]);
 
   const kitPreviewTotal = filteredKitGroupsPreview.length;
   const kitPreviewMaxPage = Math.max(1, Math.ceil(kitPreviewTotal / kitPartsPreviewPageSize) || 1);
@@ -879,7 +798,7 @@ export function CSHQFieldFixDetail({ fieldFix, onBack, onRefresh }: CSHQFieldFix
                 <span className="text-[11px] font-medium text-[#667085]">Region</span>
                 <div className="flex flex-wrap gap-1.5">
                   {validRegions.length > 0 ? (
-                    validRegions.slice(0, 4).map((region) => (
+                    validRegions.map((region) => (
                       <Badge key={region.id} variant="secondary" className="rounded-md border border-[#EAECF0] bg-white px-2 py-0.5 text-[11px] font-normal text-[#344054]">
                         {region.name}
                       </Badge>
@@ -918,6 +837,10 @@ export function CSHQFieldFixDetail({ fieldFix, onBack, onRefresh }: CSHQFieldFix
               <div className="grid grid-cols-[140px_minmax(0,1fr)] gap-3 py-3">
                 <span className="text-[11px] font-medium text-[#667085]">CFT Team</span>
                 <span className="text-sm font-medium text-[#101828]">{fieldFix.cftType ?? "—"}</span>
+              </div>
+              <div className="grid grid-cols-[140px_minmax(0,1fr)] gap-3 py-3">
+                <span className="text-[11px] font-medium text-[#667085]">{t("fieldFix.labelManufacturerKey")}</span>
+                <span className="text-sm font-medium text-[#101828]">{fieldFix.manufacturerKey ?? "—"}</span>
               </div>
               <div className="grid grid-cols-[140px_minmax(0,1fr)] gap-3 py-3">
                 <span className="text-[11px] font-medium text-[#667085]">Parts Cost</span>
@@ -1041,23 +964,23 @@ export function CSHQFieldFixDetail({ fieldFix, onBack, onRefresh }: CSHQFieldFix
 
   const renderDocumentsTab = () => (
     <div className="space-y-4">
-      <ReviewSurface title="System Generated Documents">
+      <ReviewSurface title="CS regional documents (generated per region)">
+        <DocumentsTabV2 fieldFixId={fieldFix.id} defaultFlow="CS" canGenerate={true} />
+      </ReviewSurface>
+      <ReviewSurface title="Live preview (current data)">
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
           <CompactDocumentCard
-            fileName="CoverLetter.xlsx"
-            thumbnailVariant="letter"
+            fileName="CoverLetter.docx"
             onView={() => setCsDocViewer({ kind: "system", docType: "cover_letter" })}
             onDownload={() => handleDownload("cover_letter")}
           />
           <CompactDocumentCard
             fileName="WorkOrder.xlsx"
-            thumbnailVariant="form"
             onView={() => setCsDocViewer({ kind: "system", docType: "work_order" })}
             onDownload={() => handleDownload("work_order")}
           />
           <CompactDocumentCard
             fileName="VIN_List.xlsx"
-            thumbnailVariant="sheet"
             onView={() => setCsDocViewer({ kind: "vin_list" })}
             onDownload={() => handleDownload("vin_list")}
           />
@@ -1364,12 +1287,13 @@ export function CSHQFieldFixDetail({ fieldFix, onBack, onRefresh }: CSHQFieldFix
                                       );
                                     }
                                     return (
-                                      <div className="overflow-x-auto">
-                                        <StandardVinTable rows={rowsForReg} />
-                                        <p className="px-4 pt-2 text-[11px] text-slate-500">
-                                          {rowsForReg.length} VIN{rowsForReg.length === 1 ? "" : "s"} in {reg.name}
-                                        </p>
-                                      </div>
+                                      <PaginatedStandardVinTable
+                                        rows={rowsForReg}
+                                        page={regionVinPages[reg.id] ?? 1}
+                                        onPageChange={(p) => setRegionVinPage(reg.id, p)}
+                                        pageSize={vinPageSize}
+                                        variant="compact"
+                                      />
                                     );
                                   })()}
                                 </div>
@@ -1430,12 +1354,40 @@ export function CSHQFieldFixDetail({ fieldFix, onBack, onRefresh }: CSHQFieldFix
                                 <p className="font-semibold text-[#344054]">Regional Document</p>
                                 <p className="mt-1 text-sm text-[#667085]">Upload a document or generate based on updated Field Fix details.</p>
                                 {docsReady ? (
-                                  <div className="mt-3 space-y-2">
+                                  <div className="mt-3 space-y-3">
                                     <div className="flex items-center gap-2 text-sm font-medium text-green-700">
                                       <CheckCircle2 className="h-4 w-4" />
                                       Document Generated Successfully
                                     </div>
-                                    <ReviewMiniDocCard fileName="TechnicalDocs.xlsx" />
+                                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                                      <CompactDocumentCard
+                                        fileName="Cover Letter.docx"
+                                        onView={() => setCsDocViewer({ kind: "system", docType: "cover_letter" })}
+                                        onDownload={() => void handleDownload("cover_letter")}
+                                      />
+                                      <CompactDocumentCard
+                                        fileName="Work Order.xlsx"
+                                        onView={() => setCsDocViewer({ kind: "system", docType: "work_order" })}
+                                        onDownload={() => void handleDownload("work_order")}
+                                      />
+                                      <CompactDocumentCard
+                                        fileName="VIN List.xlsx"
+                                        onView={() => setCsDocViewer({ kind: "vin_list" })}
+                                        onDownload={() => void handleDownload("vin_list")}
+                                      />
+                                    </div>
+                                    {fieldFix?.id && (
+                                      <FieldFixAdditionalDocumentsPanel
+                                        fieldFixId={fieldFix.id}
+                                        kind="region_additional"
+                                        regionId={region.id}
+                                        canUpload={false}
+                                        canDelete={false}
+                                        title="Uploaded documents"
+                                        description="Additional documents uploaded for this region."
+                                        emptyText="No additional uploaded documents for this region."
+                                      />
+                                    )}
                                   </div>
                                 ) : (
                                   <div className="mt-3 rounded-xl border border-dashed border-[#D0D5DD] bg-[#FCFCFD] px-4 py-5 text-sm text-[#667085]">
@@ -1470,9 +1422,9 @@ export function CSHQFieldFixDetail({ fieldFix, onBack, onRefresh }: CSHQFieldFix
                                 Upload File
                               </Button>
                               <Button
-                                variant="ghost"
+                                variant="outline"
                                 size="sm"
-                                className="h-9 rounded-[10px] px-3 text-[#D80C0C] hover:bg-red-50"
+                                className="h-9 rounded-[10px] px-3 !border !border-[#D80C0C] !bg-white !text-[#D80C0C] text-sm font-semibold shadow-[0_1px_2px_rgba(0,0,0,0.05)] hover:!bg-[#fff3f3] hover:!border-[#D80C0C] hover:!text-[#D80C0C] disabled:!border-[#D80C0C] disabled:!text-[#D80C0C]"
                                 disabled={!canEditFlow || releasedToApproverRegions.has(region.id) || releasedToRoRegions.has(region.id)}
                                 onClick={() => void handleGenerateRegionDocs(region)}
                               >
@@ -1649,6 +1601,10 @@ export function CSHQFieldFixDetail({ fieldFix, onBack, onRefresh }: CSHQFieldFix
                         fieldFixId={fieldFix.id}
                         regionId={regionForPreviewConfirm?.id ?? null}
                         type={docTab}
+                        documentFlow="CS"
+                        previewDraft
+                        includeVinList={includeVinInCoverLetter}
+                        includeMarketName={includeMarketInCoverLetter}
                         procedures={procedures}
                         data={{
                           ...documentPreviewData,
@@ -1751,7 +1707,7 @@ export function CSHQFieldFixDetail({ fieldFix, onBack, onRefresh }: CSHQFieldFix
           if (!open) setCsDocViewer(null);
         }}
       >
-        <DialogContent className="max-h-[90vh] w-[92vw] max-w-[1200px] flex flex-col gap-0 overflow-hidden p-0">
+        <DialogContent className="max-h-[92vh] w-[94vw] max-w-[94vw] sm:max-w-[920px] flex flex-col gap-0 overflow-hidden p-0">
           <DialogHeader className="px-6 pt-6 pb-2 shrink-0">
             <DialogTitle>
               {csDocViewer?.kind === "system" && csDocViewer.docType === "cover_letter" && "Cover letter"}
@@ -1774,9 +1730,19 @@ export function CSHQFieldFixDetail({ fieldFix, onBack, onRefresh }: CSHQFieldFix
                 <div className="p-4 min-h-[320px]">
                   <DocumentPreview
                     fieldFixId={fieldFix.id}
+                    regionId={csDocumentRegionId}
                     type={csDocViewer.docType}
+                    documentFlow="CS"
                     procedures={procedures}
-                    data={documentPreviewData}
+                    data={{
+                      ...documentPreviewData,
+                      regionName:
+                        validRegions.find((r) => r.id === csDocumentRegionId)?.name ??
+                        documentPreviewData.regionName,
+                      regionCode:
+                        validRegions.find((r) => r.id === csDocumentRegionId)?.code ??
+                        documentPreviewData.regionCode,
+                    }}
                   />
                 </div>
               </div>
@@ -1929,7 +1895,7 @@ export function CSHQFieldFixDetail({ fieldFix, onBack, onRefresh }: CSHQFieldFix
                                   {p.part_number}
                                 </td>
                                 <td className="px-4 py-3 border-r border-slate-200 text-slate-800">
-                                  {p.description || "—"}
+                                  {resolveDescription(p)}
                                 </td>
                                 <td className="px-4 py-3 border-r border-slate-200 text-center font-semibold text-slate-900 tabular-nums">
                                   {p.quantity_per_vin}
@@ -1969,7 +1935,7 @@ export function CSHQFieldFixDetail({ fieldFix, onBack, onRefresh }: CSHQFieldFix
                                           {children.map((c) => (
                                             <tr key={c.id} className="hover:bg-slate-50/60">
                                               <td className="px-4 py-2.5 font-mono text-slate-800">{c.part_number}</td>
-                                              <td className="px-4 py-2.5 text-slate-700">{c.description || "—"}</td>
+                                              <td className="px-4 py-2.5 text-slate-700">{resolveDescription(c)}</td>
                                               <td className="px-4 py-2.5 text-right font-medium text-slate-800 tabular-nums">
                                                 {c.quantity_per_vin}
                                               </td>
@@ -2040,8 +2006,20 @@ export function CSHQFieldFixDetail({ fieldFix, onBack, onRefresh }: CSHQFieldFix
       <VersionHistoryDialog
         open={showVersionHistory}
         onOpenChange={setShowVersionHistory}
+        fieldFixId={fieldFix.id}
         fieldFixName={fieldFix.name}
         versions={versionTimeline}
+        onViewVersion={setViewingVersion}
+      />
+
+      <FieldFixVersionViewerDialog
+        open={!!viewingVersion}
+        onOpenChange={(open) => {
+          if (!open) setViewingVersion(null);
+        }}
+        fieldFixId={fieldFix.id}
+        fieldFixName={fieldFix.name}
+        versionLabel={viewingVersion}
       />
     </div>
   );

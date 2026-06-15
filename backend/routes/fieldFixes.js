@@ -2,6 +2,7 @@ import express from 'express';
 import multer from 'multer';
 import path from 'path';
 import { FieldFixController } from '../controllers/FieldFixController.js';
+import { documentDownloadLimiter } from '../middleware/rateLimiters.js';
 
 const router = express.Router();
 
@@ -47,14 +48,21 @@ const fieldFixCampaignNotifyFields = fieldFixCampaignNotifyUpload.fields([
 
 router.get('/exists', FieldFixController.checkNameExists);
 router.get('/paged', FieldFixController.getPaged);
+router.get('/widget-summary', FieldFixController.getWidgetSummary);
 router.get('/tab-counts', FieldFixController.getTabCounts);
-router.get('/export', FieldFixController.exportListCsv);
+router.get('/export', documentDownloadLimiter, FieldFixController.exportListCsv);
 router.get('/', FieldFixController.getAll);
 router.get('/:id/approval-history', FieldFixController.getApprovalHistory);
+router.get('/:id/versions', FieldFixController.getVersions);
+router.get('/:id/versions/:versionLabel/diff', FieldFixController.getVersionDiff);
+router.get('/:id/versions/:versionLabel', FieldFixController.getVersionSnapshot);
 router.get('/:id/region-releases', FieldFixController.getRegionReleases);
 router.get('/:id/gd-recipients', FieldFixController.getGdRecipients);
 /** Keep before `GET /:id` so paths like `/:id/region-releases` are never shadowed. */
 router.post('/:id/region-releases', FieldFixController.upsertRegionRelease);
+router.get('/:id/regions/:regionId/documents/rc-share-picklist', FieldFixController.getCsRcSharePickList);
+router.post('/:id/regions/:regionId/share-to-rc', FieldFixController.shareCsToRc);
+router.get('/:id/documents/gd-cascade-picklist', FieldFixController.getRcGdSharePickList);
 router.post('/:id/submit-cs-approval', FieldFixController.submitCsApproval);
 router.post('/:id/cs-approve', FieldFixController.csApprove);
 router.post('/:id/cs-return', FieldFixController.csReturn);
@@ -77,8 +85,21 @@ router.post('/:id/documents/additional', (req, res, next) => {
     FieldFixController.uploadAdditionalDocuments(req, res, next);
   });
 });
+router.post('/:id/documents/gd-dealer', (req, res, next) => {
+  additionalDocsArray(req, res, (err) => {
+    if (err?.code === 'LIMIT_FILE_SIZE') {
+      return res.status(400).json({ error: 'File too large (max 10MB)' });
+    }
+    if (err) return next(err);
+    FieldFixController.uploadGdDealerDocuments(req, res, next);
+  });
+});
 router.delete('/:id/documents/:docId', FieldFixController.deleteAdditionalDocument);
-router.get('/:id/documents/by-id/:docId/download', FieldFixController.downloadAdditionalDocument);
+router.get('/:id/documents/by-id/:docId/download', documentDownloadLimiter, FieldFixController.downloadAdditionalDocument);
+router.get('/:id/documents/by-id/:docId/preview', documentDownloadLimiter, FieldFixController.previewDocument);
+router.get('/:id/documents/by-id/:docId/history', FieldFixController.getDocumentHistory);
+router.get('/:id/documents/scopes', FieldFixController.getDocumentScopes);
+router.post('/:id/documents/generate', FieldFixController.generateDocuments);
 router.get('/:id/documents', FieldFixController.listDocuments);
 router.get('/:id/campaign-notifications', FieldFixController.listFieldFixCampaignNotifications);
 router.get(
@@ -99,14 +120,17 @@ router.post('/:id/campaign-notifications', (req, res, next) => {
     FieldFixController.createFieldFixCampaignNotification(req, res, next);
   });
 });
-router.get('/:id/vins/export', FieldFixController.exportVins);
-router.get('/:id/vin-uploads/:stepNumber/download', FieldFixController.downloadVinUpload);
+router.get('/:id/vins/export', documentDownloadLimiter, FieldFixController.exportVins);
+router.get('/:id/vin-uploads/:stepNumber/download', documentDownloadLimiter, FieldFixController.downloadVinUpload);
 router.patch('/:id/vin-validation', FieldFixController.patchVinValidation);
 router.post('/:id/rc-release', FieldFixController.rcRelease);
 router.post('/:id/re-release', FieldFixController.reRelease);
 router.post('/:id/remind', FieldFixController.remind);
+router.post('/:id/falcon/sync', FieldFixController.syncFalconById);
 router.get('/:id', FieldFixController.getById);
+router.get('/falcon/config', FieldFixController.getFalconConfig);
 router.post('/falcon/preview', FieldFixController.previewFalcon);
+router.post('/falcon/validate-vins', FieldFixController.validateFalconVins);
 router.post('/falcon/sync', FieldFixController.syncFalcon);
 router.post('/', FieldFixController.create);
 router.put('/:id', FieldFixController.update);
@@ -122,6 +146,6 @@ router.post('/:id/vins/upload', (req, res, next) => {
     FieldFixController.uploadVins(req, res, next);
   });
 });
-router.get('/:id/documents/:type/download', FieldFixController.downloadDocument);
+router.get('/:id/documents/:type/download', documentDownloadLimiter, FieldFixController.downloadDocument);
 
 export default router;

@@ -16,7 +16,7 @@ faviconLink.type = "image/svg+xml";
 faviconLink.href = faviconUrl;
 
 createRoot(document.getElementById("root")!).render(
-  <BrowserRouter basename="/osprey-dev">  {/* ← ADD basename HERE */}
+  <BrowserRouter>
     <AuthProvider>
       <SidebarProvider>
         <SnackbarProvider>

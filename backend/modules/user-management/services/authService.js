@@ -43,19 +43,48 @@ function mapUserRolesFromRecord(user) {
   }));
 }
 
+function looksLikeEmail(value) {
+  return typeof value === 'string' && value.includes('@');
+}
+
+async function resolveAuthUserFromSsoHeaders({ emailFromHeader, userFromHeader }) {
+  const emailRaw = (emailFromHeader || '').trim();
+  const userRaw = (userFromHeader || '').trim();
+
+  if (!emailRaw && !userRaw) {
+    throw new Error('SSO identity missing');
+  }
+
+  if (emailRaw && looksLikeEmail(emailRaw)) {
+    const normalized = validator.normalizeEmail(emailRaw, { all_lowercase: true });
+    const email = typeof normalized === 'string' ? normalized : emailRaw.toLowerCase();
+    const byEmail = await User.findByEmailForAuth(email);
+    if (byEmail) return byEmail;
+  }
+
+  if (userRaw) {
+    const byShortId = await User.findBySsoIdForAuth(userRaw);
+    if (byShortId) return byShortId;
+  }
+
+  if (emailRaw && !looksLikeEmail(emailRaw)) {
+    const byOidOrId = await User.findBySsoIdForAuth(emailRaw);
+    if (byOidOrId) return byOidOrId;
+  }
+
+  return null;
+}
+
 class AuthService {
   /**
    * Issue app JWT after nginx + oauth2-proxy validated the browser session (auth_request).
    * Trust only when the request reaches the API via the frontend nginx (ClusterIP).
    */
-  async createSessionFromTrustedSsoHeaders(emailFromHeader) {
-    const raw = (emailFromHeader || '').trim();
-    if (!raw) {
-      throw new Error('SSO identity missing');
-    }
-    const normalized = validator.normalizeEmail(raw, { all_lowercase: true });
-    const email = typeof normalized === 'string' ? normalized : raw.toLowerCase();
-    const authUser = await User.findByEmailForAuth(email);
+  async createSessionFromTrustedSsoHeaders({ emailFromHeader, userFromHeader }) {
+    const authUser = await resolveAuthUserFromSsoHeaders({
+      emailFromHeader,
+      userFromHeader,
+    });
 
     if (!authUser) {
       throw new Error('Invalid email or password');

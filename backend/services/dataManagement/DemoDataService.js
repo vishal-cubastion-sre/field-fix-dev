@@ -9,10 +9,13 @@
  * for direct ops use.
  */
 
-import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { importPack } from '../../scripts/import_dashboard_demo_csv_pack.js';
+import {
+  getDemoPackAllowedRoots,
+  resolveDemoPackZipPath,
+} from '../../utils/demoPackPath.js';
 import {
   computeRollups,
   loadExpected,
@@ -23,30 +26,16 @@ import AuditService from './AuditService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-
-function defaultZipPath() {
-  const candidates = [
-    path.resolve(process.cwd(), 'ffp_dashboard_demo_csv_pack.zip'),
-    path.resolve(__dirname, '../../../ffp_dashboard_demo_csv_pack.zip'),
-    path.resolve(process.env.HOME || '', 'Downloads/ffp_dashboard_demo_csv_pack.zip'),
-  ];
-  for (const c of candidates) {
-    if (fs.existsSync(c)) return c;
-  }
-  return null;
-}
+const DEMO_PACK_ALLOWED_ROOTS = getDemoPackAllowedRoots(
+  path.resolve(__dirname, '../../..'),
+);
 
 function resolveZipPath(maybePath) {
-  if (maybePath) {
-    return path.resolve(maybePath);
+  try {
+    return resolveDemoPackZipPath(maybePath, DEMO_PACK_ALLOWED_ROOTS);
+  } catch (err) {
+    throw Object.assign(err, { statusCode: 400 });
   }
-  const found = defaultZipPath();
-  if (!found) {
-    throw Object.assign(new Error('Demo pack ZIP not found. Pass `zipPath` or upload to project root.'), {
-      statusCode: 400,
-    });
-  }
-  return found;
 }
 
 async function runImport({ zipPath, dryRun = false, user } = {}) {
@@ -193,7 +182,6 @@ export const DemoDataService = {
   runImport,
   runValidation,
   resetDemo,
-  defaultZipPath,
 };
 
 export default DemoDataService;

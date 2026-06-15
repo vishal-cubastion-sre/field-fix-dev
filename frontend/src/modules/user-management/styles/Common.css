@@ -90,10 +90,10 @@
   font-weight: 500;
 }
 
-/* Button styles */
-button, .btn {
+/* Button styles — exclude Radix/shadcn controls (checkbox + shadcn Button use data-slot) */
+button:not([data-slot="checkbox"]):not([data-slot="button"]), .btn {
   padding: 0.75rem 0.5rem;
-  border: none;
+  /* Do not reset border here — it overrides .notification-btn-outline, .clear-button, std-btn, etc. */
   /* border-radius: 10px; */
   font-size: 0.95rem;
   font-weight: 600;

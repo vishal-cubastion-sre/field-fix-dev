@@ -20,16 +20,26 @@
  */
 
 import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import { parse } from 'csv-parse';
+import { getDevCliAllowedRoots, resolveCliCsvPath } from '../utils/safePath.js';
 
-const csvPath = process.argv[2];
-const centreRow = Number.parseInt(process.argv[3] || '278000', 10);
-const WINDOW = 500;
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ALLOWED_ROOTS = getDevCliAllowedRoots(path.resolve(__dirname, '../..'));
 
-if (!csvPath) {
+let csvPath;
+try {
+  csvPath = resolveCliCsvPath(process.argv[2], ALLOWED_ROOTS);
+} catch (err) {
+  console.error(err.message);
   console.error('Usage: node inspect_vin_csv_around_row.js <csv-path> [centre-row]');
   process.exit(1);
 }
+
+const centreRow = Number.parseInt(process.argv[3] || '278000', 10);
+const WINDOW = 500;
+
 if (!fs.existsSync(csvPath)) {
   console.error(`File not found: ${csvPath}`);
   process.exit(1);

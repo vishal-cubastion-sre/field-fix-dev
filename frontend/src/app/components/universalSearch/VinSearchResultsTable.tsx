@@ -12,7 +12,6 @@ import { tagPalette } from '../tagPalette';
 import { cn } from '../ui/utils';
 import { HighlightMatch } from './HighlightMatch';
 import type { VinSearchRow } from '../../../lib/api';
-
 /**
  * VIN-level result table used by the Universal Search page when the VIN scope
  * chip is active. Column layout matches the "VIN Level Report" tab in the
@@ -101,6 +100,7 @@ interface VinSearchResultsTableProps {
   loading: boolean;
   paging?: boolean;
   query: string;
+  error?: string | null;
 }
 
 function PleaseWaitOverlay() {
@@ -123,6 +123,8 @@ export function VinSearchResultsTable({
   loading,
   paging = false,
   query,
+  error = null,
+  columnFilterProps,
 }: VinSearchResultsTableProps) {
   const cols = VIN_SEARCH_COLUMNS;
   const tableBusy = loading || paging;
@@ -131,7 +133,15 @@ export function VinSearchResultsTable({
 
   return (
     <div className="relative min-w-0 max-w-full overflow-x-auto rounded-[10px] border border-[#E5E7EB] bg-white shadow-[0_1px_2px_rgba(16,24,40,0.05)]">
-      {showInitialLoader ? (
+      {error && !tableBusy ? (
+        <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
+          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-red-50">
+            <SearchX className="h-5 w-5 text-red-600" />
+          </div>
+          <p className="mt-4 text-base font-semibold text-[#344054]">Could not load VIN search results</p>
+          <p className="mt-1 max-w-md text-sm text-slate-500">{error}</p>
+        </div>
+      ) : showInitialLoader ? (
         <div className="flex flex-col items-center justify-center gap-3 px-6 py-16 text-center">
           <Loader2 className="h-8 w-8 animate-spin text-[#D80C0C]" aria-hidden />
           <span className="text-sm font-medium text-slate-700">Please wait...</span>
@@ -157,12 +167,12 @@ export function VinSearchResultsTable({
             <TableHeader>
               <TableRow>
                 {cols.map((h) => (
-                  <TableHead
-                    key={h}
-                    className="py-3 text-[12px] font-semibold uppercase tracking-wider text-[#6A7282] whitespace-nowrap"
-                  >
-                    {h}
-                  </TableHead>
+                    <TableHead
+                      key={h}
+                      className="py-3 text-[12px] font-semibold uppercase tracking-wider text-[#6A7282] whitespace-nowrap"
+                    >
+                      {h}
+                    </TableHead>
                 ))}
               </TableRow>
             </TableHeader>

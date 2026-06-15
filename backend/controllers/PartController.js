@@ -32,6 +32,20 @@ export class PartController {
     }
   }
 
+  static async replaceForFieldFix(req, res, next) {
+    try {
+      const { fieldFixId } = req.params;
+      const parts = req.body?.parts ?? [];
+      const insertedParts = await PartService.replacePartsForFieldFix(fieldFixId, parts);
+      res.json(insertedParts);
+    } catch (error) {
+      if (error.message === 'Parts array is required' || error.message === 'field_fix_id is required') {
+        return res.status(400).json({ error: error.message });
+      }
+      next(error);
+    }
+  }
+
   static async update(req, res, next) {
     try {
       const part = await PartService.updatePart(req.params.id, req.body);

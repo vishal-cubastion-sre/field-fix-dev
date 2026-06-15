@@ -1,7 +1,8 @@
 import { useState, useEffect, useMemo } from "react";
 import type { LucideIcon } from "lucide-react";
 import type { FieldFix, UserRole } from "../../App";
-import { API_URL } from "../../../lib/api";
+import { api } from "../../../lib/api";
+import { parseUuid } from "../../../utils/parseRouteId";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "../ui/card";
@@ -21,6 +22,8 @@ import { StandardVinTable } from "./StandardVinTable";
 import { normalizeToStandardVinRow } from "./standardVinRow";
 import { cn } from "../ui/utils";
 import { formatCountryListPreview } from "./formatCountryListPreview";
+import { FieldFixVinValidationSummaryCards } from "./FieldFixVinValidationSummaryCards";
+import { hasVinValidationSummary } from "../../lib/vinValidationSummary";
 
 const QM_APPROVER_ROLES: UserRole[] = ["fa_staff", "pst_l4", "qm_l4", "qm_l3"];
 
@@ -78,13 +81,16 @@ export function FieldFixVehicleDetailPanel({
   countryPreviewNames,
   /** Query string without leading `?` — e.g. `rc_region_id=uuid` or `gd_country=India` for scoped VIN XLSX. */
   vinListDownloadQuery,
+  disableVinExport = false,
 }: {
   fieldFix: FieldFix;
   userRole: UserRole;
-  onDownload: () => void;
+  onDownload?: () => void;
   /** Unique country names from VIN rows — enables truncated multi-country display */
   countryPreviewNames?: string[];
   vinListDownloadQuery?: string;
+  /** When true, hides/disables the VIN XLSX export control (e.g. RO before CS release). */
+  disableVinExport?: boolean;
 }) {
   const rawVinRows = Array.isArray(fieldFix.vinRows) ? fieldFix.vinRows : [];
   const standardVinRows = rawVinRows.map((v: Record<string, unknown>) =>
@@ -168,28 +174,22 @@ export function FieldFixVehicleDetailPanel({
   );
   const previewShowingCount = previewPageRows.length;
   const handleExport = async () => {
+    if (disableVinExport) return;
     setExporting(true);
     try {
-      const token = localStorage.getItem("token");
-      const q =
-        vinListDownloadQuery != null && String(vinListDownloadQuery).trim() !== ""
-          ? `?${String(vinListDownloadQuery).replace(/^\?/, "")}`
-          : "";
-      const res = await fetch(`${API_URL}/api/field-fixes/${fieldFix.id}/documents/vin_list/download${q}`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      const safeFieldFixId = parseUuid(fieldFix.id);
+      if (!safeFieldFixId) throw new Error("Invalid field fix id");
+      const params = new URLSearchParams(
+        vinListDownloadQuery != null ? String(vinListDownloadQuery).replace(/^\?/, "") : "",
+      );
+      await api.fieldFixes.downloadDocumentToFile(safeFieldFixId, "vin_list", {
+        regionId: params.get("region_id"),
+        roRegionId: params.get("rc_region_id"),
+        gdCountry: params.get("gd_country"),
+        portalRole: (params.get("portal_role") as "ro" | "gd" | null) || undefined,
       });
-      if (!res.ok) throw new Error("Download failed");
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `VIN_List_${fieldFix.wscCode || fieldFix.name}.xlsx`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
     } catch {
-      onDownload();
+      onDownload?.();
     } finally {
       setExporting(false);
     }
@@ -197,8 +197,12 @@ export function FieldFixVehicleDetailPanel({
 
   if (approverSummaryOnly) {
     const totalDisplay = (fieldFix.totalVINs ?? standardVinRows.length ?? 0).toLocaleString();
+    const vinValidationSummary = fieldFix.vinValidationState?.summary;
     return (
       <div className="space-y-6">
+        {hasVinValidationSummary(vinValidationSummary) ? (
+          <FieldFixVinValidationSummaryCards summary={vinValidationSummary} />
+        ) : null}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <VehicleDetailSummaryCard label="Total VINs" value={totalDisplay} icon={Truck} />
           <VehicleDetailSummaryCard
@@ -237,7 +241,7 @@ export function FieldFixVehicleDetailPanel({
                   size="icon"
                   className="h-10 w-10 shrink-0 border-[#D80C0C] text-[#D80C0C] hover:bg-red-50"
                   onClick={handleExport}
-                  disabled={exporting}
+                  disabled={exporting || disableVinExport}
                   aria-label="Download VIN list"
                 >
                   {exporting ? (
@@ -341,7 +345,7 @@ export function FieldFixVehicleDetailPanel({
             <CardTitle className="text-base font-bold text-slate-900">Affected Vehicles</CardTitle>
             <CardDescription className="text-slate-500 text-sm">{affectedVehiclesSubtitle}</CardDescription>
           </div>
-          <Button variant="outline" size="sm" className="border-slate-200" onClick={handleExport} disabled={exporting}>
+          <Button variant="outline" size="sm" className="border-slate-200" onClick={handleExport} disabled={exporting || disableVinExport}>
             {exporting ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <FileDown className="h-4 w-4 mr-2" />}
             Export VIN List
           </Button>

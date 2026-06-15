@@ -4,7 +4,8 @@ import GdCountry from '../../modules/user-management/models/masters/GdCountry.js
  * Region ↔ country per Region_Vs_Country_Mapping.xlsx.
  * `region` matches gd_regioncenter.regioncenter_code (AME, APAC, EU, MEA, DOM, RIZON).
  */
-const countries = [
+/** Full Region_Vs_Country_Mapping sheet — shared with field-fix `countries` repair. */
+export const COUNTRY_REGION_SHEET = [
   // --- Americas (AME) ---
   { country_code: 'AI', country_name: 'Anguilla', region: 'AME' },
   { country_code: 'AG', country_name: 'Antigua and Barbuda', region: 'AME' },
@@ -194,6 +195,8 @@ const countries = [
   { country_code: 'MTEA', country_name: 'MTEA', region: 'AME' },
   { country_code: 'MFTA', country_name: 'MFTA', region: 'AME' },
 ];
+
+const countries = COUNTRY_REGION_SHEET;
 
 export { countries };
 

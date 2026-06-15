@@ -20,6 +20,9 @@ export interface FieldFixAdditionalDocumentsPanelProps {
   /** Optional callback fired after a successful upload or delete. */
   onChange?: () => void;
   className?: string;
+  /** RO portal scope — backend filters unreleased / out-of-scope region docs. */
+  roRegionId?: string | null;
+  portalRole?: "ro" | "gd" | null;
 }
 
 const ACCEPT =
@@ -64,6 +67,8 @@ export function FieldFixAdditionalDocumentsPanel({
   emptyText,
   onChange,
   className,
+  roRegionId = null,
+  portalRole = null,
 }: FieldFixAdditionalDocumentsPanelProps) {
   const [items, setItems] = useState<FieldFixDocument[]>([]);
   const [loading, setLoading] = useState(false);
@@ -77,8 +82,18 @@ export function FieldFixAdditionalDocumentsPanel({
     if (!fieldFixId) return;
     setLoading(true);
     try {
-      const opts = kind === "region_additional" && regionId ? { regionId } : undefined;
-      const all = await api.fieldFixes.listDocuments(fieldFixId, opts);
+      const listOpts: {
+        regionId?: string;
+        rc_region_id?: string;
+        portal_role?: string;
+      } = {};
+      if (kind === "region_additional" && regionId) listOpts.regionId = regionId;
+      if (roRegionId) listOpts.rc_region_id = String(roRegionId);
+      if (portalRole) listOpts.portal_role = portalRole;
+      const all = await api.fieldFixes.listDocuments(
+        fieldFixId,
+        Object.keys(listOpts).length > 0 ? listOpts : undefined,
+      );
       const ofKind = (Array.isArray(all) ? all : []).filter((d) => d.document_type === kind);
       // qm_additional → only rows with null region_id.
       // region_additional with explicit regionId → only that region.
@@ -95,7 +110,7 @@ export function FieldFixAdditionalDocumentsPanel({
     } finally {
       setLoading(false);
     }
-  }, [fieldFixId, kind, regionId]);
+  }, [fieldFixId, kind, regionId, roRegionId, portalRole]);
 
   useEffect(() => {
     void refresh();
@@ -156,7 +171,10 @@ export function FieldFixAdditionalDocumentsPanel({
   const onDownload = async (doc: FieldFixDocument) => {
     setDownloadingId(doc.id);
     try {
-      await api.fieldFixes.downloadAdditionalDocumentToFile(fieldFixId, doc.id, doc.file_name);
+      await api.fieldFixes.downloadAdditionalDocumentToFile(fieldFixId, doc.id, doc.file_name, {
+        rc_region_id: roRegionId ?? undefined,
+        portal_role: portalRole ?? undefined,
+      });
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : "Download failed";
       toast.error(msg);

@@ -9,6 +9,7 @@ import { ANY_DASHBOARD_PERMISSIONS } from '../../../../app/lib/dashboardPermissi
  * A route is accessible when the user has read_only permission for ANY of its listed keys.
  */
 const TOP_LEVEL_ROUTES: { path: string; permissions: string[] }[] = [
+  { path: '/universal-search', permissions: ['UNIVERSAL_SEARCH'] },
   { path: '/dashboard', permissions: [...ANY_DASHBOARD_PERMISSIONS] },
   { path: '/field-fixes', permissions: ['FIELD_FIX', 'CREATE_NEW_FIELD_FIX', 'SAVED_FIELD_FIX', 'PENDING_FOR_APPROVAL', 'RETURNED_FIELD_FIX', 'ARCHIVED_FIELD_FIX', 'RELEASED_FIELD_FIX', 'NEW_FIELD_FIX_FROM_CSHQ', 'ON_HOLD_FIELD_FIX', 'READY_TO_RELEASE', 'RELEASED_FIELD_FIX_TO_GD', 'FIELD_FIX_LIMITED_TO_RC', 'NEW_FIELD_FIX_FROM_QM'] },
   { path: '/field-fix-progress', permissions: ['FIELD_FIX_PROGRESS_UPDATE', 'FIELD_FIX_PROGRESS_UPDATE_RC', 'FALCON_UPDATES', 'ON_HOLD_FIELD_FIX_PROGRESS', 'ARCHIVED_FIELD_FIX_PROGRESS'] },

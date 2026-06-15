@@ -1,4 +1,7 @@
 import { beginApiRequest, endApiRequest } from './apiLoading';
+import { authEntryBrowserPath, isAuthEntryPage } from './authEntry';
+import { buildFalconSyncResult } from './falconSyncHttp.js';
+import { sanitizeDownloadFileName, toSafeBlobPreviewUrl } from '../utils/safePreviewUrl';
 
 /** Docker/nginx serves config.js with `${VITE_API_URL}` until envsubst runs; treat as unset in local dev. */
 const UNSET_API_PLACEHOLDER = '${VITE_API_URL}';
@@ -44,17 +47,6 @@ function buildFieldFixScopeQueryString(opts?: FieldFixScopeQuery): string {
   return params.toString();
 }
 
-/** Full path to login route (respects Vite `base` / router basename, e.g. /osprey-dev/login). */
-function loginPagePath(): string {
-  const base = (import.meta.env.BASE_URL || '/').replace(/\/$/, '');
-  return base ? `${base}/login` : '/login';
-}
-
-function isLoginPage(): boolean {
-  if (typeof window === 'undefined') return false;
-  return window.location.pathname === loginPagePath();
-}
-
 export interface RequestConfig {
   showGlobalLoader?: boolean;
   redirectOn401?: boolean;
@@ -89,8 +81,8 @@ export async function request<T>(endpoint: string, options?: RequestInit, config
       localStorage.removeItem('user');
       localStorage.removeItem('permissions');
       localStorage.removeItem('selectedRole');
-      if (redirectOn401 && typeof window !== 'undefined' && !isLoginPage()) {
-        window.location.assign(loginPagePath());
+      if (redirectOn401 && typeof window !== 'undefined' && !isAuthEntryPage()) {
+        window.location.assign(authEntryBrowserPath());
       }
       if (!redirectOn401) {
         const error = await response.json().catch(() => ({ error: 'Request failed' }));
@@ -110,7 +102,13 @@ export async function request<T>(endpoint: string, options?: RequestInit, config
       let errorMessage: string;
       try {
         const error = raw ? JSON.parse(raw) : {};
+        const falconErrors = (error as { falcon_errors?: string[] }).falcon_errors;
+        const falconDetail =
+          Array.isArray(falconErrors) && falconErrors.length > 0
+            ? falconErrors.slice(0, 3).join('; ')
+            : '';
         errorMessage =
+          falconDetail ||
           (error as { errors?: { msg?: string }[] }).errors?.[0]?.msg ||
           (error as { error?: string }).error ||
           (error as { message?: string }).message ||
@@ -144,6 +142,78 @@ export async function request<T>(endpoint: string, options?: RequestInit, config
   }
 }
 
+export type FalconSyncResult = {
+  ok: boolean;
+  status: number;
+  data: any;
+};
+
+/** POST /falcon/sync — returns 422 JSON body instead of throwing (partial local save). */
+export async function syncFalconWithResult(
+  payload: any,
+  config: RequestConfig = {}
+): Promise<FalconSyncResult> {
+  const url = `${API_URL}/api/field-fixes/falcon/sync`;
+  const { showGlobalLoader = true } = config;
+
+  const token = localStorage.getItem('token');
+  const headers: HeadersInit = {
+    'Content-Type': 'application/json',
+  };
+  if (token) {
+    (headers as Record<string, string>)['Authorization'] = `Bearer ${token}`;
+  }
+
+  if (showGlobalLoader) {
+    beginApiRequest();
+  }
+  try {
+    const response = await fetch(url, {
+      method: 'POST',
+      cache: 'no-store',
+      headers,
+      body: JSON.stringify(payload),
+    });
+
+    const raw = await response.text();
+    let data: any = null;
+    if (raw) {
+      try {
+        data = JSON.parse(raw);
+      } catch {
+        data = { error: raw };
+      }
+    }
+
+    const result = buildFalconSyncResult(response.status, data);
+    if (result.throwError) {
+      const falconErrors = (data as { falcon_errors?: string[] })?.falcon_errors;
+      const falconDetail =
+        Array.isArray(falconErrors) && falconErrors.length > 0
+          ? falconErrors.slice(0, 3).join('; ')
+          : '';
+      const errorMessage =
+        falconDetail ||
+        (data as { errors?: { msg?: string }[] })?.errors?.[0]?.msg ||
+        (data as { error?: string })?.error ||
+        (data as { message?: string })?.message ||
+        `Request failed: ${response.status} ${response.statusText}`;
+      throw new Error(errorMessage);
+    }
+
+    return { ok: result.ok, status: result.status, data: result.data };
+  } catch (error) {
+    if (error instanceof TypeError && error.message.includes('fetch')) {
+      throw new Error(`Cannot connect to backend server at ${API_URL}. Is the server running?`);
+    }
+    throw error;
+  } finally {
+    if (showGlobalLoader) {
+      endApiRequest();
+    }
+  }
+}
+
 /**
  * Parses RFC 5987-style `filename*=UTF-8''…` and the simpler `filename="…"`
  * forms of a Content-Disposition header. Falls back to `fallback` if the
@@ -162,19 +232,26 @@ export function parseFilenameFromContentDisposition(header: string | null, fallb
 
 /**
  * Triggers a browser download for a Blob via a synthesized `<a download>` link.
- * Used when the binary needs an `Authorization` header (so a plain
- * `window.location.href = url` would 401, since browsers don't attach custom
- * headers to top-level navigations).
+ * Uses blob: URLs only, sanitized filenames, and no appendChild (DOM XSS safe).
  */
 export function triggerBlobDownload(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  if (!(blob instanceof Blob)) return;
+  const safeName = sanitizeDownloadFileName(filename);
+  const objectUrl = URL.createObjectURL(blob);
+  const safeUrl = toSafeBlobPreviewUrl(objectUrl);
+  if (!safeUrl) {
+    URL.revokeObjectURL(objectUrl);
+    return;
+  }
+  try {
+    const a = document.createElement('a');
+    a.href = safeUrl;
+    a.download = safeName;
+    a.rel = 'noopener';
+    a.click();
+  } finally {
+    URL.revokeObjectURL(safeUrl);
+  }
 }
 
 /** Authenticated GET that returns the Blob plus the server-suggested filename. */
@@ -198,8 +275,8 @@ export async function fetchBlobWithFilenameGet(
       localStorage.removeItem('user');
       localStorage.removeItem('permissions');
       localStorage.removeItem('selectedRole');
-      if (redirectOn401 && typeof window !== 'undefined' && !isLoginPage()) {
-        window.location.assign(loginPagePath());
+      if (redirectOn401 && typeof window !== 'undefined' && !isAuthEntryPage()) {
+        window.location.assign(authEntryBrowserPath());
       }
       throw new Error('Session expired. Please log in again.');
     }
@@ -242,8 +319,8 @@ export async function fetchBlobGet(endpoint: string, config: RequestConfig = {})
       localStorage.removeItem('user');
       localStorage.removeItem('permissions');
       localStorage.removeItem('selectedRole');
-      if (redirectOn401 && typeof window !== 'undefined' && !isLoginPage()) {
-        window.location.assign(loginPagePath());
+      if (redirectOn401 && typeof window !== 'undefined' && !isAuthEntryPage()) {
+        window.location.assign(authEntryBrowserPath());
       }
       throw new Error('Session expired. Please log in again.');
     }
@@ -289,8 +366,8 @@ export async function requestFormData<T>(endpoint: string, formData: FormData, c
       localStorage.removeItem('user');
       localStorage.removeItem('permissions');
       localStorage.removeItem('selectedRole');
-      if (typeof window !== 'undefined' && !isLoginPage()) {
-        window.location.assign(loginPagePath());
+      if (typeof window !== 'undefined' && !isAuthEntryPage()) {
+        window.location.assign(authEntryBrowserPath());
       }
       throw new Error('Session expired. Please log in again.');
     }
@@ -397,6 +474,12 @@ export interface DBFieldFix {
   gd_release_external_emails?: string[] | null;
   /** RO list: true when `field_fix_region_releases` has `released_to_rc_at` for a WSC region in the current scope. */
   rc_region_released_to_scope?: boolean;
+  /** RO detail: workflow status derived for the selected RC region scope. */
+  rc_region_scoped_status?: string | null;
+  /** RO detail/list: true when the scoped region has `released_to_gd_at`. */
+  rc_region_released_to_gd?: boolean;
+  rc_region_released_to_gd_at?: string | null;
+  rc_region_released_to_gd_by?: string | null;
   /** FF-wide list rollup: true when any region has been released to RO. */
   any_region_released_to_ro?: boolean;
   /** FF-wide list rollup: true when RO selected at least one GD country. */
@@ -446,12 +529,24 @@ export interface DBFieldFix {
   updated_at: string;
   /** Optional list fields — present when API returns them */
   falcon_synced?: boolean | null;
+  falcon_sync_status?: string | null;
+  falcon_synced_at?: string | null;
+  falcon_external_id?: string | null;
+  falcon_field_fix_code?: string | null;
+  falcon_sync_error_message?: string | null;
   cs_release_date?: string | null;
   country_name?: string | null;
+  /** RO/GD portal list: VIN counts and labels scoped to the active region/country filter. */
+  scoped_total_vins?: number | null;
+  scoped_completed_vins?: number | null;
+  scoped_country_name?: string | null;
+  scoped_region_name?: string | null;
+  scoped_wsc_codes?: string | null;
   planned_oem_parts_cost?: number | null;
   planned_labour_cost?: number | null;
   planned_services_cost?: number | null;
   planned_non_oem_cost?: number | null;
+  planned_jimuhi_cost?: number | null;
   vin_list?: any[];
   procedures?: any[];
   vins?: any[];
@@ -542,12 +637,45 @@ export interface FieldFixPart {
   created_at?: string;
 }
 
+export interface DocumentSharePickItem {
+  id: string;
+  document_type: string;
+  file_name: string;
+  label: string;
+  source: 'QM' | 'CS' | 'RC';
+  selected?: boolean;
+  region_id?: string | null;
+  share_region_id?: string | null;
+  region_name?: string | null;
+  wsc_bucket_id?: string | null;
+  version?: number;
+  mime_type?: string | null;
+  file_size?: number | null;
+  created_at?: string;
+}
+
+export interface CsRcSharePicklistResponse {
+  region_id: string;
+  items: DocumentSharePickItem[];
+  default_selected_ids: string[];
+}
+
+export interface RcGdSharePicklistResponse {
+  items: DocumentSharePickItem[];
+  default_selected_ids: string[];
+}
+
 export interface FieldFixDocument {
   id: string;
   document_type: string;
   region_id?: string | null;
   region_name?: string | null;
   region_code?: string | null;
+  wsc_bucket_id?: string | null;
+  template_master_id?: string | null;
+  version?: number | null;
+  status?: 'active' | 'superseded' | 'deleted' | null;
+  superseded_by?: string | null;
   file_name: string;
   file_size: number | null;
   mime_type: string | null;
@@ -556,12 +684,228 @@ export interface FieldFixDocument {
   created_at: string;
 }
 
+export type FalconHistoryAction = 'falcon_synced' | 'falcon_resynced' | 'falcon_vin_validated';
+
+export interface FieldFixVersionChangeField {
+  field: string;
+  label: string;
+  before: string;
+  after: string;
+}
+
+export interface FieldFixVersionDocumentChange {
+  documentId: string;
+  name: string;
+  action: 'Added' | 'Removed' | 'Modified';
+}
+
+export interface FieldFixVersionListEntry {
+  version: string;
+  revisedBy: string;
+  revisedDate: string;
+  revisionRemarks: string;
+  status: string;
+  isOriginal?: boolean;
+  id?: string;
+  hasSnapshot?: boolean;
+  derived?: boolean;
+  changedFields?: FieldFixVersionChangeField[];
+  documentChanges?: FieldFixVersionDocumentChange[];
+}
+
+export interface FieldFixVersionSnapshotDocument {
+  id?: string;
+  document_type?: string;
+  file_name?: string | null;
+  region_id?: string | null;
+  region_name?: string | null;
+  version?: number | null;
+  status?: string | null;
+}
+
+export interface FieldFixVersionSnapshotResponse {
+  version: string;
+  derived: boolean;
+  createdAt: string;
+  createdBy: string | null;
+  snapshot: {
+    capturedAt?: string;
+    fieldFix: Record<string, unknown>;
+    procedures: Array<Record<string, unknown>>;
+    parts: Array<Record<string, unknown>>;
+    vins: Array<Record<string, unknown>>;
+    documents: FieldFixVersionSnapshotDocument[];
+  };
+}
+
+export interface FieldFixVersionDiffResponse {
+  version: string;
+  previousVersion: string | null;
+  derived: boolean;
+  changedFields: FieldFixVersionChangeField[];
+  documentChanges: FieldFixVersionDocumentChange[];
+}
+
+export interface DocumentScope {
+  wsc_bucket_id?: string;
+  bucket_code?: string;
+  bucket_name?: string;
+  region_id?: string;
+  region_code?: string;
+  region_name?: string;
+  country_names: string[];
+  vin_count: number;
+}
+
+export interface QmFieldDocumentScope {
+  country_names: string[];
+  vin_count: number;
+}
+
+export interface DocumentScopesResponse {
+  /** @deprecated Per WSC bucket — QM work order / VIN list use `qm_field`. */
+  qm: DocumentScope[];
+  /** QM work order & VIN list — one combined scope per field fix. */
+  qm_field?: QmFieldDocumentScope;
+  /** CS documents — grouped by macro region (AME, EU, APAC, …). */
+  cs: DocumentScope[];
+}
+
+export interface GenerateDocumentsRequest {
+  types: Array<'cover_letter' | 'work_order' | 'vin_list'>;
+  scope: 'QM' | 'CS';
+  region_id?: string | null;
+  wsc_bucket_id?: string | null;
+  regenerate?: boolean;
+  remarks?: string | null;
+}
+
+export interface GenerateDocumentsResponse {
+  documents: FieldFixDocument[];
+  isRegeneration: boolean;
+  details: Array<{
+    document_id: string;
+    document_type: string;
+    scope: 'QM' | 'CS';
+    region_id: string | null;
+    region_code: string | null;
+    wsc_bucket_id: string | null;
+    wsc_bucket_code: string | null;
+    version: number;
+    file_name: string;
+    is_regeneration: boolean;
+  }>;
+}
+
+export interface DocumentHistoryEntry {
+  id: string;
+  action: string;
+  actor_user_id: number | null;
+  actor_name: string | null;
+  actor_email: string | null;
+  actor_role: string | null;
+  version: number | null;
+  scope_region_id: string | null;
+  scope_wsc_bucket_id: string | null;
+  template_master_id: string | null;
+  remarks: string | null;
+  metadata: Record<string, unknown> | null;
+  created_at: string;
+}
+
+export interface UserSignaturePayload {
+  source: 'drawn' | 'uploaded';
+  payload: string;
+}
+
+export interface UserSignatureProfile {
+  id: string;
+  source: 'drawn' | 'uploaded';
+  file_name: string;
+  mime_type: string;
+  active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FieldFixSignatureEntry {
+  slot: 'QMM_L3' | 'QMM_L4' | 'PST_L4' | 'FA_STAFF';
+  signed_by_user_id: number;
+  signed_by_name: string | null;
+  signed_by_email: string | null;
+  source: 'profile' | 'drawn' | 'uploaded';
+  file_name: string;
+  mime_type: string;
+  signed_at: string;
+  signature_hash: string | null;
+}
+
+export interface TemplateMasterRow {
+  id: string;
+  template_key: string;
+  flow: 'QM' | 'CS';
+  document_type: 'cover_letter' | 'work_order' | 'vin_list';
+  region_id: string | null;
+  region_code: string | null;
+  region_name: string | null;
+  campaign_type: string | null;
+  file_path: string;
+  file_name: string;
+  mime_type: string;
+  engine: 'docx' | 'xlsx';
+  version: number;
+  active: boolean;
+  placeholders: string[];
+  description: string | null;
+  created_by: number | null;
+  updated_by: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface NotificationRecipientRow {
+  id: string;
+  region_id: string | null;
+  region_code: string | null;
+  region_name: string | null;
+  country_id: string | null;
+  country_code: string | null;
+  country_name: string | null;
+  role_code: string | null;
+  recipient_type: 'to' | 'cc' | 'bcc';
+  category:
+    | 'cs_cover_letter'
+    | 'rc_market_manager'
+    | 'rc_managers'
+    | 'cfd_signoff'
+    | 'release_to_rc'
+    | 'release_to_gd'
+    | 'reminder';
+  email: string;
+  name: string | null;
+  display_order: number;
+  is_primary: boolean;
+  active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WscBucketRow {
+  id: string;
+  code: string;
+  name: string;
+  description: string | null;
+  sort_order: number;
+  active: boolean;
+  country_count: number;
+}
+
 export interface ApprovalHistoryEntry {
   id: string;
   field_fix_id: string;
   step: number;
   role: string;
-  action: 'approved' | 'returned' | 'released';
+  action: 'approved' | 'returned' | 'released' | FalconHistoryAction;
   remarks: string | null;
   acted_at: string;
   acted_by: string | null;
@@ -575,6 +919,8 @@ export interface RegionReleaseEntry {
   documents_generated_at: string | null;
   released_to_cs_approver_at: string | null;
   released_to_rc_at: string | null;
+  released_to_gd_at?: string | null;
+  released_to_gd_by?: string | null;
   cs_approver_approved_at?: string | null;
   created_at: string;
   updated_at: string;
@@ -703,6 +1049,30 @@ export interface BudgetOverviewPagedResponse {
   totalPages: number;
 }
 
+/** Azure D2S KPI blob sync status (dashboard parts allocation source). */
+export interface D2sKpiIngestStatus {
+  enabled: boolean;
+  configured: boolean;
+  latestBlob: { path: string; lastModified: string; size: number } | null;
+  lastSuccess: {
+    id: number;
+    blob_path: string;
+    blob_last_modified: string;
+    rows_inserted: number;
+    finished_at: string;
+  } | null;
+}
+
+export interface D2sKpiIngestResult {
+  skipped: boolean;
+  blobPath: string;
+  blobLastModified: string;
+  rowsInserted: number;
+  durationMs: number;
+  sheetName?: string;
+  error?: string;
+}
+
 /**
  * Parts Details dashboard types -- mirror Sheet 2 ("Parts Consumption").
  * Hierarchy: CFT -> Kit Part -> Country.
@@ -737,6 +1107,7 @@ export interface PartsOverviewRow {
   name: string;
   releaseDate: string;
   elapsedMonths: string;
+  hasFieldFixParts?: boolean;
   allocation: PartsAllocation;
   partConsumed: number;
   balance: number;
@@ -747,6 +1118,23 @@ export interface PartsOverviewRow {
   pctLast60: number;
   pctLast30: number;
   kits: PartsOverviewKitRow[];
+}
+
+export interface PartsOverviewTotals {
+  totalPossibleQty: number;
+  ordersCreatedQty: number;
+  allocatedQty: number;
+  totalShipment: number;
+  partsConsumed: number;
+}
+
+export interface PartsOverviewPagedResponse {
+  items: PartsOverviewRow[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+  totals?: PartsOverviewTotals;
 }
 
 export interface PreparationStatusMonth {
@@ -785,6 +1173,23 @@ export const api = {
       return request<DBFieldFix[]>(`/api/field-fixes${q ? `?${q}` : ''}`);
     },
 
+    getWidgetSummary: (params: {
+      portal_role?: string;
+      rc_region_id?: string | null;
+      gd_country?: string | null;
+    }) => {
+      const usp = new URLSearchParams();
+      Object.entries(params).forEach(([k, v]) => {
+        if (v != null && String(v).trim() !== '') usp.set(k, String(v));
+      });
+      const q = usp.toString();
+      return request<DBFieldFix[]>(
+        `/api/field-fixes/widget-summary${q ? `?${q}` : ''}`,
+        undefined,
+        { showGlobalLoader: false },
+      );
+    },
+
     getPaged: (params: {
       page?: number;
       pageSize?: number;
@@ -799,7 +1204,9 @@ export const api = {
       progress_bucket?: string | null;
       status?: string | null;
       cft_number?: string | null;
+      wsc_code?: string | null;
       region_id?: string | null;
+      region_ids?: string | null;
       vehicle_model_id?: string | null;
       country_names?: string | null;
       year?: string | null;
@@ -847,7 +1254,9 @@ export const api = {
       progress_bucket?: string | null;
       status?: string | null;
       cft_number?: string | null;
+      wsc_code?: string | null;
       region_id?: string | null;
+      region_ids?: string | null;
       vehicle_model_id?: string | null;
       country_names?: string | null;
       year?: string | null;
@@ -879,8 +1288,13 @@ export const api = {
       return request<DBFieldFix>(`/api/field-fixes/${id}${q ? `?${q}` : ''}`);
     },
 
-    getRegionReleases: (id: string) =>
-      request<RegionReleaseEntry[]>(`/api/field-fixes/${id}/region-releases`),
+    getRegionReleases: (id: string, opts?: { rc_region_id?: string | null; portal_role?: string | null }) => {
+      const params = new URLSearchParams();
+      if (opts?.rc_region_id) params.set('rc_region_id', String(opts.rc_region_id));
+      if (opts?.portal_role) params.set('portal_role', String(opts.portal_role));
+      const q = params.toString();
+      return request<RegionReleaseEntry[]>(`/api/field-fixes/${id}/region-releases${q ? `?${q}` : ''}`);
+    },
 
     getGdRecipients: (id: string, roRegionId?: string | null) => {
       const q =
@@ -906,6 +1320,29 @@ export const api = {
         method: 'POST',
         body: JSON.stringify(payload),
       }),
+
+    getCsRcSharePicklist: (fieldFixId: string, regionId: string) =>
+      request<CsRcSharePicklistResponse>(
+        `/api/field-fixes/${fieldFixId}/regions/${regionId}/documents/rc-share-picklist`,
+      ),
+
+    shareDocumentsToRc: (fieldFixId: string, regionId: string, documentIds: string[]) =>
+      request<{ region_id: string; document_ids: string[]; region_release: RegionReleaseEntry }>(
+        `/api/field-fixes/${fieldFixId}/regions/${regionId}/share-to-rc`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ document_ids: documentIds }),
+        },
+      ),
+
+    getRcGdCascadePicklist: (fieldFixId: string, rcRegionId?: string | null) => {
+      const params = new URLSearchParams();
+      if (rcRegionId) params.set('rc_region_id', String(rcRegionId));
+      const q = params.toString();
+      return request<RcGdSharePicklistResponse>(
+        `/api/field-fixes/${fieldFixId}/documents/gd-cascade-picklist${q ? `?${q}` : ''}`,
+      );
+    },
 
     create: (data: Partial<DBFieldFix>) =>
       request<any>('/api/field-fixes', {
@@ -933,8 +1370,33 @@ export const api = {
     checkNameExists: (name: string) =>
       request<{ exists: boolean }>(`/api/field-fixes/exists?name=${encodeURIComponent(name)}`, undefined, { showGlobalLoader: false }),
 
+    getFalconConfig: () =>
+      request<{ falcon_api_configured: boolean }>('/api/field-fixes/falcon/config'),
+
     previewFalcon: (payload: any) =>
       request<any>('/api/field-fixes/falcon/preview', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+
+    validateFalconVins: (payload: {
+      chassisNumbers: string[];
+      fieldFixCode?: string;
+      fieldFixId?: string;
+    }) =>
+      request<{
+        fieldFixCode: string;
+        fieldFixCodes?: string[];
+        successVins: string[];
+        failedVins: Array<string | { chassisNumber?: string; errors?: unknown[] }>;
+        totalSuccess: number;
+        totalFailed: number;
+        totalSubmitted: number;
+        vinAssociationResult?: Record<string, unknown>;
+        perCode?: Array<Record<string, unknown>>;
+        warnings?: Array<{ fieldFixCode: string; error: string }>;
+        message?: string;
+      }>('/api/field-fixes/falcon/validate-vins', {
         method: 'POST',
         body: JSON.stringify(payload),
       }),
@@ -945,10 +1407,58 @@ export const api = {
         body: JSON.stringify(payload),
       }),
 
+    syncFalconWithResult: (payload: any) => syncFalconWithResult(payload),
+
+    syncFalconById: (id: string, payload: Record<string, unknown> = {}) =>
+      request<{
+        fieldFix: DBFieldFix;
+        falcon_sync: unknown;
+        falcon_api_configured: boolean;
+        message: string;
+      }>(`/api/field-fixes/${id}/falcon/sync`, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+
     getApprovalHistory: (id: string) =>
       request<ApprovalHistoryEntry[]>(`/api/field-fixes/${id}/approval-history`),
 
-    approve: (id: string, payload: { role: string; remarks?: string; actedBy?: string }) =>
+    getVersions: (id: string, opts?: FieldFixScopeQuery) => {
+      const q = buildFieldFixScopeQueryString(opts);
+      return request<FieldFixVersionListEntry[]>(
+        `/api/field-fixes/${id}/versions${q ? `?${q}` : ''}`,
+      );
+    },
+
+    getVersionSnapshot: (id: string, versionLabel: string, opts?: FieldFixScopeQuery) => {
+      const q = buildFieldFixScopeQueryString(opts);
+      const encoded = encodeURIComponent(versionLabel);
+      return request<FieldFixVersionSnapshotResponse>(
+        `/api/field-fixes/${id}/versions/${encoded}${q ? `?${q}` : ''}`,
+      );
+    },
+
+    getVersionDiff: (id: string, versionLabel: string, opts?: FieldFixScopeQuery) => {
+      const q = buildFieldFixScopeQueryString(opts);
+      const encoded = encodeURIComponent(versionLabel);
+      return request<FieldFixVersionDiffResponse>(
+        `/api/field-fixes/${id}/versions/${encoded}/diff${q ? `?${q}` : ''}`,
+      );
+    },
+
+    approve: (
+      id: string,
+      payload: {
+        role: string;
+        remarks?: string;
+        actedBy?: string;
+        /** Optional signature capture — see SignatureCaptureDialog. */
+        signature?: {
+          source: 'profile' | 'drawn' | 'uploaded';
+          payload?: string;
+        };
+      },
+    ) =>
       request<DBFieldFix>(`/api/field-fixes/${id}/approve`, {
         method: 'POST',
         body: JSON.stringify(payload),
@@ -977,16 +1487,32 @@ export const api = {
      * RO -> GD release. Wraps the generic update and guarantees the step-7
      * `released` row is recorded in field_fix_approval_history.
      */
-    roRelease: (id: string, payload: { countries: string[]; rcRegionId?: string | null }) =>
+    roRelease: (
+      id: string,
+      payload: { countries: string[]; rcRegionId?: string | null; document_ids?: string[] },
+    ) =>
       request<DBFieldFix>(`/api/field-fixes/${id}/rc-release`, {
         method: 'POST',
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          countries: payload.countries,
+          rcRegionId: payload.rcRegionId,
+          document_ids: payload.document_ids,
+        }),
       }),
 
     submitCsApproval: (id: string) =>
       request<DBFieldFix>(`/api/field-fixes/${id}/submit-cs-approval`, { method: 'POST' }),
 
-    csApprove: (id: string, payload: { remarks?: string }) =>
+    csApprove: (
+      id: string,
+      payload: {
+        remarks?: string;
+        signature?: {
+          source: 'profile' | 'drawn' | 'uploaded';
+          payload?: string;
+        };
+      },
+    ) =>
       request<DBFieldFix>(`/api/field-fixes/${id}/cs-approve`, {
         method: 'POST',
         body: JSON.stringify(payload),
@@ -1004,14 +1530,50 @@ export const api = {
         body: JSON.stringify(payload),
       }),
 
-    listDocuments: (id: string, opts?: { regionId?: string | null }) => {
+    listDocuments: (id: string, opts?: {
+      regionId?: string | null;
+      rc_region_id?: string | null;
+      portal_role?: string | null;
+    }) => {
       const params = new URLSearchParams();
       if (opts?.regionId) params.set('region_id', String(opts.regionId));
+      if (opts?.rc_region_id) params.set('rc_region_id', String(opts.rc_region_id));
+      if (opts?.portal_role) params.set('portal_role', String(opts.portal_role));
       const q = params.toString();
       return request<FieldFixDocument[]>(
         `/api/field-fixes/${id}/documents${q ? `?${q}` : ''}`,
       );
     },
+
+    /** Resolve the list of generatable scopes (QM WSC buckets + CS regions) for a field fix. */
+    getDocumentScopes: (id: string) =>
+      request<DocumentScopesResponse>(`/api/field-fixes/${id}/documents/scopes`),
+
+    /** Trigger generation/regeneration of one or more document types for a scope. */
+    generateDocuments: (id: string, payload: GenerateDocumentsRequest) =>
+      request<GenerateDocumentsResponse>(`/api/field-fixes/${id}/documents/generate`, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+
+    /** Return the audit history for a single document row. */
+    getDocumentHistory: (id: string, docId: string) =>
+      request<DocumentHistoryEntry[]>(`/api/field-fixes/${id}/documents/by-id/${docId}/history`),
+
+    /** Inline preview URL (token in localStorage). Returns a usable href for iframe / object tags. */
+    getDocumentPreviewUrl: (id: string, docId: string): string => {
+      const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
+      const base = `${API_URL}/api/field-fixes/${id}/documents/by-id/${docId}/preview`;
+      // Token cannot be put in the Authorization header for an iframe — pass via query.
+      // Backend should accept the bearer token via header for fetch but iframes load directly,
+      // so we expose a short-lived presigned URL pattern in a future iteration. For now we
+      // rely on a same-origin reverse proxy that already has cookies set, or open in a tab.
+      return token ? `${base}` : base;
+    },
+
+    /** Per-FF signature listing (which slots are signed, by whom). */
+    listFieldFixSignatures: (id: string) =>
+      request<FieldFixSignatureEntry[]>(`/api/field-fixes/${id}/signatures`),
 
     uploadTechnicalDocuments: (
       fieldFixId: string,
@@ -1052,6 +1614,20 @@ export const api = {
       );
     },
 
+    /** RO dealer documents cascaded to GD after release (`other` rows). */
+    uploadGdDealerDocuments: (fieldFixId: string, files: File[]) => {
+      const list = (Array.isArray(files) ? files : []).filter(Boolean);
+      if (list.length === 0) {
+        return Promise.resolve({ documents: [] as FieldFixDocument[] });
+      }
+      const form = new FormData();
+      for (const f of list) form.append('documents', f);
+      return requestFormData<{ documents: FieldFixDocument[] }>(
+        `/api/field-fixes/${fieldFixId}/documents/gd-dealer`,
+        form,
+      );
+    },
+
     deleteDocument: (fieldFixId: string, docId: string) =>
       request<{ ok: true; id: string }>(`/api/field-fixes/${fieldFixId}/documents/${docId}`, {
         method: 'DELETE',
@@ -1066,12 +1642,17 @@ export const api = {
       fieldFixId: string,
       docId: string,
       fallbackName?: string,
+      opts?: { rc_region_id?: string | null; portal_role?: string | null },
     ): Promise<{ filename: string }> => {
+      const params = new URLSearchParams();
+      if (opts?.rc_region_id) params.set('rc_region_id', String(opts.rc_region_id));
+      if (opts?.portal_role) params.set('portal_role', String(opts.portal_role));
+      const q = params.toString();
       const fallback = fallbackName && fallbackName.trim() !== ''
         ? fallbackName
         : `document_${docId.slice(0, 8)}`;
       const { blob, filename } = await fetchBlobWithFilenameGet(
-        `/api/field-fixes/${fieldFixId}/documents/by-id/${docId}/download`,
+        `/api/field-fixes/${fieldFixId}/documents/by-id/${docId}/download${q ? `?${q}` : ''}`,
         fallback,
       );
       triggerBlobDownload(blob, filename);
@@ -1111,6 +1692,22 @@ export const api = {
       return fetchBlobGet(`/api/field-fixes/${fieldFixId}/vins/export${q ? `?${q}` : ''}`, { showGlobalLoader: false });
     },
 
+    downloadValidatedVinsExportToFile: async (
+      fieldFixId: string,
+      fallbackFileName: string,
+      opts?: { rc_region_id?: string | null; gd_country?: string | null },
+    ) => {
+      const params = new URLSearchParams();
+      if (opts?.rc_region_id) params.set('rc_region_id', String(opts.rc_region_id));
+      if (opts?.gd_country) params.set('gd_country', String(opts.gd_country));
+      const q = params.toString();
+      const blob = await fetchBlobGet(
+        `/api/field-fixes/${fieldFixId}/vins/export${q ? `?${q}` : ''}`,
+        { showGlobalLoader: false },
+      );
+      triggerBlobDownload(blob, fallbackFileName);
+    },
+
     /**
      * Authenticated download for QM-generated cover letter / work order / VIN list.
      * Use this from any UI that previously did `window.location.href = …/documents/:type/download`,
@@ -1123,12 +1720,22 @@ export const api = {
         regionId?: string | null;
         roRegionId?: string | null;
         gdCountry?: string | null;
+        portalRole?: 'ro' | 'gd' | null;
+        /** Render live from the active template + current data (matches the in-flight preview). */
+        previewDraft?: boolean;
+        /** CS cover letter document preferences (only used with previewDraft live render). */
+        includeVinList?: boolean;
+        includeMarketName?: boolean;
       },
     ): Promise<{ filename: string }> => {
       const params = new URLSearchParams();
       if (opts?.regionId) params.set('region_id', String(opts.regionId));
       if (opts?.roRegionId) params.set('rc_region_id', String(opts.roRegionId));
       if (opts?.gdCountry) params.set('gd_country', String(opts.gdCountry));
+      if (opts?.portalRole) params.set('portal_role', String(opts.portalRole));
+      if (opts?.previewDraft) params.set('preview', 'draft');
+      if (opts?.includeVinList) params.set('include_vin_list', 'true');
+      if (opts?.includeMarketName) params.set('include_market_name', 'true');
       const q = params.toString();
       const ext = type === 'cover_letter' ? 'docx' : 'xlsx';
       const fallback = `${type}_${fieldFixId.slice(0, 8)}.${ext}`;
@@ -1140,16 +1747,39 @@ export const api = {
       return { filename };
     },
 
-    /** Triggers server-side generate + persist for cover letter, work order, and VIN list (scoped to region). */
-    generateRegionalDocuments: async (fieldFixId: string, regionId: string) => {
-      const types = ['cover_letter', 'work_order', 'vin_list'] as const;
-      for (const t of types) {
-        await fetchBlobGet(
-          `/api/field-fixes/${fieldFixId}/documents/${t}/download?region_id=${encodeURIComponent(regionId)}`,
-          { showGlobalLoader: false },
-        );
-      }
+    /** QM / regional uploads stored in blob storage (qm_document | region_document). */
+    downloadStoredDocumentToFile: async (
+      fieldFixId: string,
+      type: 'qm_document' | 'region_document',
+      fallbackName?: string,
+    ): Promise<{ filename: string }> => {
+      const fallback =
+        fallbackName && fallbackName.trim() !== '' ? fallbackName.trim() : 'document';
+      const { blob, filename } = await fetchBlobWithFilenameGet(
+        `/api/field-fixes/${fieldFixId}/documents/${type}/download`,
+        fallback,
+      );
+      triggerBlobDownload(blob, filename);
+      return { filename };
     },
+
+    /** Triggers server-side generate + persist for cover letter, work order, and VIN list (scoped to region). */
+    generateRegionalDocuments: async (
+      fieldFixId: string,
+      regionId: string,
+      opts?: { includeVinList?: boolean; includeMarketName?: boolean },
+    ) =>
+      request<GenerateDocumentsResponse>(`/api/field-fixes/${fieldFixId}/documents/generate`, {
+        method: 'POST',
+        body: JSON.stringify({
+          scope: 'CS',
+          region_id: regionId,
+          types: ['cover_letter', 'work_order', 'vin_list'],
+          regenerate: true,
+          include_vin_list: opts?.includeVinList === true,
+          include_market_name: opts?.includeMarketName === true,
+        }),
+      }),
 
     getCampaignNotifications: (fieldFixId: string, scope?: FieldFixScopeQuery) => {
       const q = buildFieldFixScopeQueryString(scope);
@@ -1258,14 +1888,68 @@ export const api = {
         { showGlobalLoader: false },
       );
     },
-    getPartsOverview: (roRegionId?: string) =>
-      request<PartsOverviewRow[]>(
-        roRegionId
-          ? `/api/dashboard/parts-overview?rc_region_id=${encodeURIComponent(roRegionId)}`
-          : '/api/dashboard/parts-overview',
+    getPartsOverview: (params?: {
+      roRegionId?: string;
+      page?: number;
+      pageSize?: number;
+      /** When set, returns up to `limit` rows from page 1 (used for CSV export). */
+      limit?: number;
+      /** Dashboard filter query params (`q`, `status`, `campaign_type`, etc.). */
+      filters?: Record<string, string | number | undefined>;
+      /** When false, skips grand-total aggregation (faster pagination). */
+      includeTotals?: boolean;
+    }) => {
+      const search = new URLSearchParams();
+      if (params?.roRegionId) search.set('rc_region_id', params.roRegionId);
+      if (params?.page != null) search.set('page', String(params.page));
+      if (params?.pageSize != null) search.set('page_size', String(params.pageSize));
+      if (params?.limit != null) search.set('limit', String(params.limit));
+      if (params?.includeTotals === false) search.set('include_totals', 'false');
+      if (params?.filters) {
+        for (const [key, value] of Object.entries(params.filters)) {
+          if (value !== undefined && value !== null && value !== '') {
+            search.set(key, String(value));
+          }
+        }
+      }
+      const qs = search.toString();
+      return request<PartsOverviewPagedResponse>(
+        `/api/dashboard/parts-overview${qs ? `?${qs}` : ''}`,
+        undefined,
+        { showGlobalLoader: false }
+      );
+    },
+    getPartsOverviewTotals: (params?: {
+      roRegionId?: string;
+      filters?: Record<string, string | number | undefined>;
+    }) => {
+      const search = new URLSearchParams();
+      if (params?.roRegionId) search.set('rc_region_id', params.roRegionId);
+      if (params?.filters) {
+        for (const [key, value] of Object.entries(params.filters)) {
+          if (value !== undefined && value !== null && value !== '') {
+            search.set(key, String(value));
+          }
+        }
+      }
+      const qs = search.toString();
+      return request<PartsOverviewTotals>(
+        `/api/dashboard/parts-overview/totals${qs ? `?${qs}` : ''}`,
+        undefined,
+        { showGlobalLoader: false }
+      );
+    },
+    getD2sKpiIngestStatus: () =>
+      request<D2sKpiIngestStatus>(
+        '/api/dashboard/d2s-kpi/status',
         undefined,
         { showGlobalLoader: false }
       ),
+    ingestD2sKpiBlob: (options?: { force?: boolean }) =>
+      request<D2sKpiIngestResult>('/api/dashboard/d2s-kpi/ingest', {
+        method: 'POST',
+        body: JSON.stringify(options ?? {}),
+      }),
     getPreparationStatus: (params?: { months?: number; roRegionId?: string }) => {
       const search = new URLSearchParams();
       if (params?.months) search.set('months', String(params.months));
@@ -1301,6 +1985,12 @@ export const api = {
       request<FieldFixPart[]>('/api/parts/bulk', {
         method: 'POST',
         body: JSON.stringify({ field_fix_id: fieldFixId, parts }),
+      }),
+
+    replaceForFieldFix: (fieldFixId: string, parts: Partial<FieldFixPart>[]) =>
+      request<FieldFixPart[]>(`/api/parts/field-fix/${fieldFixId}`, {
+        method: 'PUT',
+        body: JSON.stringify({ parts }),
       }),
 
     update: (id: string, data: Partial<FieldFixPart>) =>
@@ -1642,8 +2332,47 @@ export const api = {
         body: JSON.stringify(body),
       }),
 
-    downloadDocument: (notificationId: number, docId: number) =>
-      `${API_URL}/api/campaign-notifications/${notificationId}/documents/${docId}/download`,
+    /**
+     * Authenticated campaign-notification document download (Authorization header).
+     * Do not put JWT in href query strings — browsers can't attach Bearer tokens to navigation.
+     */
+    downloadDocumentToFile: async (
+      notificationId: number,
+      docId: number,
+      fallbackName?: string,
+    ): Promise<{ filename: string }> => {
+      if (!Number.isSafeInteger(notificationId) || notificationId <= 0) {
+        throw new Error('Invalid notification id');
+      }
+      if (!Number.isSafeInteger(docId) || docId <= 0) {
+        throw new Error('Invalid document id');
+      }
+      const fallback =
+        fallbackName && fallbackName.trim() !== '' ? fallbackName.trim() : `document_${docId}`;
+      const { blob, filename } = await fetchBlobWithFilenameGet(
+        `/api/campaign-notifications/${notificationId}/documents/${docId}/download`,
+        fallback,
+      );
+      triggerBlobDownload(blob, filename);
+      return { filename };
+    },
+
+    downloadVinListToFile: async (
+      notificationId: number,
+      fallbackName?: string,
+    ): Promise<{ filename: string }> => {
+      if (!Number.isSafeInteger(notificationId) || notificationId <= 0) {
+        throw new Error('Invalid notification id');
+      }
+      const fallback =
+        fallbackName && fallbackName.trim() !== '' ? fallbackName.trim() : 'vin_list.xlsx';
+      const { blob, filename } = await fetchBlobWithFilenameGet(
+        `/api/campaign-notifications/${notificationId}/vin-list/download`,
+        fallback,
+      );
+      triggerBlobDownload(blob, filename);
+      return { filename };
+    },
   },
 
   search: {
@@ -1675,7 +2404,9 @@ export const api = {
       status?: string;
       type?: string;
       region_id?: string;
+      region_ids?: string;
       country_id?: string;
+      country_ids?: string;
       vehicle_model_id?: string;
       release_date_from?: string;
       release_date_to?: string;
@@ -1697,28 +2428,33 @@ export const api = {
       );
     },
 
-    vins: (params: {
-      q?: string;
-      page?: number;
-      pageSize?: number;
-      rc_region_id?: string | null;
-      gd_country?: string | null;
-      status?: string;
-      type?: string;
-      region_id?: string;
-      country_id?: string;
-      vehicle_model_id?: string;
-      release_date_from?: string;
-      release_date_to?: string;
-      end_date_from?: string;
-      end_date_to?: string;
-      field_fix_id?: string;
-      cft_number?: string;
-      wsc_code?: string;
-      completion_status?: string;
-      completion_date_from?: string;
-      completion_date_to?: string;
-    }) => {
+    vins: (
+      params: {
+        q?: string;
+        page?: number;
+        pageSize?: number;
+        rc_region_id?: string | null;
+        gd_country?: string | null;
+        status?: string;
+        type?: string;
+        region_id?: string;
+        region_ids?: string;
+        country_id?: string;
+        country_ids?: string;
+        vehicle_model_id?: string;
+        release_date_from?: string;
+        release_date_to?: string;
+        end_date_from?: string;
+        end_date_to?: string;
+        field_fix_id?: string;
+        cft_number?: string;
+        wsc_code?: string;
+        completion_status?: string;
+        completion_date_from?: string;
+        completion_date_to?: string;
+      },
+      config: RequestConfig = {},
+    ) => {
       const usp = new URLSearchParams();
       Object.entries(params).forEach(([k, v]) => {
         if (v != null && String(v).trim() !== '') usp.set(k, String(v));
@@ -1726,14 +2462,16 @@ export const api = {
       return request<VinSearchResponse>(
         `/api/search/vins?${usp.toString()}`,
         undefined,
-        { showGlobalLoader: false },
+        { showGlobalLoader: false, ...config },
       );
     },
 
     exportReportsFieldFixesCsv: (params: {
       columns?: string[];
       region_id?: string;
+      region_ids?: string;
       country_id?: string;
+      country_ids?: string;
       type?: string;
       vehicle_model_id?: string;
       field_fix_id?: string;
@@ -1755,7 +2493,9 @@ export const api = {
     exportReportsVinsCsv: (params: {
       columns?: string[];
       region_id?: string;
+      region_ids?: string;
       country_id?: string;
+      country_ids?: string;
       type?: string;
       vehicle_model_id?: string;
       field_fix_id?: string;
@@ -1803,6 +2543,134 @@ export const api = {
   },
 
   health: () => request<{ status: string; timestamp: string }>('/api/health'),
+
+  /* ────── Document Generation Rebuild — Templates / Signatures / Recipients / WSC ────── */
+
+  templates: {
+    list: (filters?: {
+      flow?: 'QM' | 'CS';
+      document_type?: 'cover_letter' | 'work_order' | 'vin_list';
+      region_id?: string | null;
+      campaign_type?: string | null;
+      active?: boolean;
+    }) => {
+      const p = new URLSearchParams();
+      if (filters?.flow) p.set('flow', filters.flow);
+      if (filters?.document_type) p.set('document_type', filters.document_type);
+      if (filters?.region_id !== undefined && filters?.region_id !== null) p.set('region_id', String(filters.region_id));
+      if (filters?.campaign_type !== undefined && filters?.campaign_type !== null) {
+        p.set('campaign_type', String(filters.campaign_type));
+      }
+      if (typeof filters?.active === 'boolean') p.set('active', String(filters.active));
+      const q = p.toString();
+      return request<TemplateMasterRow[]>(`/api/templates${q ? `?${q}` : ''}`);
+    },
+    getById: (id: string) => request<TemplateMasterRow>(`/api/templates/${id}`),
+    upload: async (
+      file: File,
+      meta: {
+        template_key: string;
+        flow: 'QM' | 'CS';
+        document_type: 'cover_letter' | 'work_order' | 'vin_list';
+        region_id?: string | null;
+        campaign_type?: string | null;
+        description?: string | null;
+        placeholders?: string[];
+      },
+    ): Promise<TemplateMasterRow> => {
+      const form = new FormData();
+      form.append('file', file);
+      form.append('template_key', meta.template_key);
+      form.append('flow', meta.flow);
+      form.append('document_type', meta.document_type);
+      if (meta.region_id) form.append('region_id', String(meta.region_id));
+      if (meta.campaign_type) form.append('campaign_type', String(meta.campaign_type));
+      if (meta.description) form.append('description', meta.description);
+      if (Array.isArray(meta.placeholders)) form.append('placeholders', JSON.stringify(meta.placeholders));
+      return requestFormData<TemplateMasterRow>('/api/templates', form);
+    },
+    update: (
+      id: string,
+      patch: Partial<{
+        description: string | null;
+        campaign_type: string | null;
+        placeholders: string[];
+        active: boolean;
+      }>,
+    ) =>
+      request<TemplateMasterRow>(`/api/templates/${id}`, {
+        method: 'PUT',
+        body: JSON.stringify(patch),
+      }),
+    softDelete: (id: string) =>
+      request<TemplateMasterRow>(`/api/templates/${id}`, { method: 'DELETE' }),
+    downloadUrl: (id: string) => `${API_URL}/api/templates/${id}/download`,
+  },
+
+  signatures: {
+    getMyProfile: () => request<UserSignatureProfile | null>('/api/me/signature'),
+    getMyProfileImage: () =>
+      request<{ data_url: string | null; mime_type?: string }>('/api/me/signature/image'),
+    saveMyProfile: (payload: UserSignaturePayload) =>
+      request<UserSignatureProfile>('/api/me/signature', {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      }),
+    deactivateMyProfile: () =>
+      request<{ deactivated: boolean }>('/api/me/signature', { method: 'DELETE' }),
+    listForFieldFix: (fieldFixId: string) =>
+      request<FieldFixSignatureEntry[]>(`/api/field-fixes/${fieldFixId}/signatures`),
+  },
+
+  notificationRecipients: {
+    list: (filters?: {
+      region_id?: string | null;
+      country_id?: string | null;
+      category?: NotificationRecipientRow['category'];
+      active?: boolean;
+    }) => {
+      const p = new URLSearchParams();
+      if (filters?.region_id !== undefined && filters?.region_id !== null) p.set('region_id', String(filters.region_id));
+      if (filters?.country_id !== undefined && filters?.country_id !== null) p.set('country_id', String(filters.country_id));
+      if (filters?.category) p.set('category', filters.category);
+      if (typeof filters?.active === 'boolean') p.set('active', String(filters.active));
+      const q = p.toString();
+      return request<NotificationRecipientRow[]>(`/api/notification-recipients${q ? `?${q}` : ''}`);
+    },
+    create: (payload: Omit<NotificationRecipientRow, 'id' | 'created_at' | 'updated_at' | 'region_code' | 'region_name' | 'country_code' | 'country_name'>) =>
+      request<NotificationRecipientRow>('/api/notification-recipients', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+    update: (id: string, patch: Partial<NotificationRecipientRow>) =>
+      request<NotificationRecipientRow>(`/api/notification-recipients/${id}`, {
+        method: 'PUT',
+        body: JSON.stringify(patch),
+      }),
+    remove: (id: string) =>
+      request<NotificationRecipientRow>(`/api/notification-recipients/${id}`, { method: 'DELETE' }),
+  },
+
+  wscBuckets: {
+    list: () => request<WscBucketRow[]>('/api/wsc-buckets'),
+    listCountries: (id: string) =>
+      request<Array<{ id: string; code: string; name: string; region_id: string | null; region_code: string | null; region_name: string | null }>>(
+        `/api/wsc-buckets/${id}/countries`,
+      ),
+    update: (id: string, patch: Partial<Pick<WscBucketRow, 'name' | 'description' | 'active' | 'sort_order'>>) =>
+      request<WscBucketRow>(`/api/wsc-buckets/${id}`, {
+        method: 'PUT',
+        body: JSON.stringify(patch),
+      }),
+    reassignCountry: (countryId: string, wscBucketId: string | null) =>
+      request<{ id: string; name: string; code: string; region_id: string | null; wsc_market_bucket_id: string | null }>(
+        `/api/wsc-buckets/countries/${countryId}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ wsc_bucket_id: wscBucketId }),
+        },
+      ),
+  },
 };
 
 export type SearchScope = 'all' | 'title' | 'part_number' | 'vin' | 'accounting_order' | 'wsc';

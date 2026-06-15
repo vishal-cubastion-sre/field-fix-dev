@@ -72,13 +72,28 @@ export function formatFieldFixListStatusForRow(
     gdReleaseCountries?: string[] | null;
     countryName?: string;
     releasedRegionCount?: number;
+    rcRegionReleasedToGd?: boolean;
+    rcRegionScopedStatus?: string;
   },
   t: FieldFixT,
 ): string {
-  // GD release rollups take priority over RO rollups once RO has released countries to GD,
-  // so RC tables do not keep showing "Released to RO" after a GD release.
-  if (row.status !== "released") {
-    if (hasGdReleaseStarted(row)) {
+  const scopedStatus = row.rcRegionScopedStatus ?? row.status;
+  const hasRegionScope = row.rcRegionReleasedToGd !== undefined || row.rcRegionScopedStatus != null;
+  const scopedReleasedToGd =
+    row.rcRegionReleasedToGd === true || scopedStatus === "pending_gd";
+
+  // GD release rollups take priority over RO rollups once this region's RO released to GD.
+  if (scopedStatus !== "released") {
+    if (scopedReleasedToGd) {
+      if (isAllCountriesReleasedToGd(row)) {
+        return t("notifications.status.released_to_gd", "Released to GD");
+      }
+      return t(
+        "notifications.status.partially_released_to_gd",
+        "Partially released to GD",
+      );
+    }
+    if (!hasRegionScope && hasGdReleaseStarted(row)) {
       if (isAllCountriesReleasedToGd(row)) {
         return t("notifications.status.released_to_gd", "Released to GD");
       }
@@ -101,10 +116,10 @@ export function formatFieldFixListStatusForRow(
       return t("fieldFix.statusPartiallyReleasedToRo");
     }
   }
-  if (row.status === "pending_cshq" && row.csApproverSignedOff) {
+  if (scopedStatus === "pending_cshq" && row.csApproverSignedOff) {
     return t("fieldFix.detailCsSignedOffBadge");
   }
-  return formatFieldFixListStatus(row.status, t);
+  return formatFieldFixListStatus(scopedStatus, t);
 }
 
 /** Campaign type from API (English enums) → existing `fieldFix.*` labels. */

@@ -1,0 +1,36 @@
+Unnamed: 0,Unnamed: 1,Unnamed: 2,Unnamed: 3,Unnamed: 4,Unnamed: 5,Unnamed: 6,Unnamed: 7,Unnamed: 8
+,,,,,,,,
+,S.No,Name,Activity,Content Change,Field Change,To Mail,CC Mail,Remarks
+,1,ADMIN_RC_REV,Not Required Part of Manual update process,,,,,
+,2,ADMIN_RMD_RC,Reminder Template for RO & GD,,Number of Pending VINs,All RO/GD Users,CS Users,
+,3,CS_L4,CS Approver Release notification,The following field fix is released by <CSHQ User>. Kindly check and approve for release in the system,,,,
+,4,CSHQ_CS,Field Fix returned by CS User notification,,,QM Creator,CS Users,
+,5,CSHQ_CS_RTRN,Field Fix Re-Released,,,CS Users,QM Creator,
+,6,CSHQ_GD,Notification to release the Field Fix  - Not required direct GD release is not available,,,,,
+,7,CSHQ_QM_RTRN,Field Fix Re-Released,,,CS Users,QM Creator,
+,8,CSHQ_QM,Field Fix returned by CS User notification,,,QM Creator,CS Users,
+,9,CSHQ_RC,Field fix release to RO by CS Approver,,Version Number,,,
+,10,FALCON_ERROR,Falcon error notification,,,,,
+,11,FORGOT_PASSWORD,Password reset - Not required,,,,,
+,12,L4_CS_RTRN,Field Fix re released by QM creator to approver,,,Other QM creator users/Approver,QM creator,
+,13,L4_CS,Field Fix returned by QM Approver User notification,,,QM creator,Other QM creator users/Approver,
+,14,L4_CSHQ,"After QM release to approver, QM Approver Release notification",,,QM approver,QM creator users,
+,15,RC_ADMIN,Not Required Part of Manual update process,,,,,
+,16,RC_GD,After RO release to GDs,"The following field fix released to your country, please check and take necessary actions",Version Number,GD Users,RO Users,
+,17,RC_RC,Notification to RO after the field fix release to GD,,,RO Users,,
+,18,RESET_PASSWORD,"Not required, SSO login",,,,,
+,19,TEST_MAIL,Not required,,,,,
+,20,USER_ADDITION,Notification to the user on account creation,"Activation is not required since it is done in backend in IAM, only the notification is enough",,User,"Admin, Helpdesk Mail",
+,21,ADM_FF_ARCHIVE,Field fix after it is archived,,,Admin User,,
+,22,ADM_FF_ARCHIVE_REMINDER,Reminder for the GDs & Ros,,,Respective GD/RO users,"Admin, Helpdesk Mail",
+,23,ADMIN_RC,Not required,,,,,
+,24,QM_Approval,Field fix approved and sent to next stage,"The following field fix is approved by <Approver name  & Role > and is currently pending for your approval, kindly check and release the field fix.","Fields refer to L4_CSHQ 
+Add Last approval, date",Reminder to next stage approver & QM,,
+,25,QM to CS release,Field fix released to CS Users after approval,"The following field fix is released by <QM Creator>, kindly check and do the necessary actions","Fields refer to CSHQ_QM_RTRN
+Add Version",CS Users,QM creator & QM L4 & CS Approver,
+,26,"CS_RO Notification - Pre Notification, Important notice",All notification sent to Ros by CS,There is a <Notification type> notification released for the below field fix,"Fields refer to CSHQ RO
+Add Notification type and Notification content (Attachment Document)",RO Users & Additional receipent in application,CS Users,
+,27,"RO_GD Notification - Pre Notification, Important notice",All notification sent to GDs by RO,There is a <Notification type> notification released for the below field fix,"Fields refer to RC_GD
+Add Notification type and Notification content (Attachment Document)",GD Users & Additional receipent in application,CS Users,
+,28,Reminder notification,Reminders sent to the users RO & GDs,This is a reminder to take necessary actions on the below field fix,"Fields refer to ADM_FF_ARCHIVE_REM
+Reminder Document as attachment",,,

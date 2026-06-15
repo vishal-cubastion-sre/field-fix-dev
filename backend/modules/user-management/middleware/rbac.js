@@ -49,6 +49,14 @@ function isFieldFixCampaignNotificationsGet(method, path) {
   );
 }
 
+function isFieldFixCampaignNotificationsCreatePost(method, path) {
+  return (
+    method === 'POST' &&
+    (/^\/api\/field-fixes\/[^/]+\/campaign-notifications$/.test(path) ||
+      /^\/api\/field-fixes\/[^/]+\/campaign-notifications\/translate-content$/.test(path))
+  );
+}
+
 async function hasFieldFixCampaignNotificationReadAccess(userRoles) {
   return (
     (await checkPermission(userRoles, 'NOTIFICATION_CS', 'READ')) ||
@@ -91,10 +99,17 @@ async function tryCampaignNotificationReleaseToRcOverride(method, path, moduleKe
 }
 
 async function tryFieldFixCampaignNotificationsOverride(method, path, moduleKey, requiredAccess, userRoles) {
-  if (!isFieldFixCampaignNotificationsGet(method, path) || moduleKey !== 'NOTIFICATION_CS' || requiredAccess !== 'READ') {
-    return null;
+  if (isFieldFixCampaignNotificationsGet(method, path) && moduleKey === 'NOTIFICATION_CS' && requiredAccess === 'READ') {
+    return hasFieldFixCampaignNotificationReadAccess(userRoles);
   }
-  return hasFieldFixCampaignNotificationReadAccess(userRoles);
+  if (
+    isFieldFixCampaignNotificationsCreatePost(method, path) &&
+    moduleKey === 'NOTIFICATION_CS' &&
+    requiredAccess === 'FULL'
+  ) {
+    return checkPermission(userRoles, 'NOTIFICATION_RC', 'FULL');
+  }
+  return null;
 }
 
 async function tryCampaignNotificationDetailOverride(method, path, moduleKey, requiredAccess, userRoles) {

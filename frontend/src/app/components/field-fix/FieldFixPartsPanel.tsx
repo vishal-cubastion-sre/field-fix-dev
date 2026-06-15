@@ -9,6 +9,7 @@ import { CheckCircle2, ChevronDown, ChevronRight, FileText, Loader2, Package, Wr
 import { cn } from "../ui/utils";
 import type { WorkProcedure } from "./WorkProceduresTable";
 import { groupPartsIntoKitGroups } from "./groupPartsIntoKitGroups";
+import { useFieldFixPartDescriptions } from "../../../hooks/useFieldFixPartDescriptions";
 
 export function FieldFixPartsPanel({
   fieldFix,
@@ -23,6 +24,7 @@ export function FieldFixPartsPanel({
 }) {
   const [expandedRows, setExpandedRows] = useState<Set<string>>(new Set());
   const [partsSearch, setPartsSearch] = useState("");
+  const { resolveDescription } = useFieldFixPartDescriptions(fieldFix.cftNumber);
 
   const kitGroups = useMemo(() => groupPartsIntoKitGroups(parts), [parts]);
 
@@ -32,14 +34,14 @@ export function FieldFixPartsPanel({
     return kitGroups.filter(
       (g) =>
         g.kit.part_number.toLowerCase().includes(q) ||
-        (g.kit.description || "").toLowerCase().includes(q) ||
+        resolveDescription(g.kit).toLowerCase().includes(q) ||
         g.children.some(
           (c) =>
             c.part_number.toLowerCase().includes(q) ||
-            (c.description || "").toLowerCase().includes(q),
+            resolveDescription(c).toLowerCase().includes(q),
         ),
     );
-  }, [kitGroups, partsSearch]);
+  }, [kitGroups, partsSearch, resolveDescription]);
 
   const totalKitParts = kitGroups.length;
   const focKitParts = kitGroups.filter((g) => g.kit.order_type === "FOC").length;
@@ -135,6 +137,7 @@ export function FieldFixPartsPanel({
                 {filteredKitGroups.map(({ kit: p, children }) => {
                   const isExpanded = expandedRows.has(p.id);
                   const hasChildren = children.length > 0;
+                  const kitDesc = resolveDescription(p);
                   return (
                     <Fragment key={p.id}>
                       <tr
@@ -160,9 +163,9 @@ export function FieldFixPartsPanel({
                         <td className="px-4 py-3 font-mono font-semibold text-slate-800">{p.part_number}</td>
                         <td
                           className="px-4 py-3 text-slate-700 max-w-[240px] line-clamp-2 break-words"
-                          title={p.description ? String(p.description) : undefined}
+                          title={kitDesc !== "—" ? kitDesc : undefined}
                         >
-                          {p.description || "—"}
+                          {kitDesc}
                         </td>
                         <td className="px-4 py-3 text-center font-medium text-slate-800">{p.quantity_per_vin}</td>
                         <td className="px-4 py-3 text-center font-medium text-slate-800 tabular-nums">
@@ -204,7 +207,7 @@ export function FieldFixPartsPanel({
                                   {children.map((c) => (
                                     <tr key={c.id} className="hover:bg-slate-50/60">
                                       <td className="px-4 py-2.5 font-mono text-slate-800">{c.part_number}</td>
-                                      <td className="px-4 py-2.5 text-slate-700">{c.description || "—"}</td>
+                                      <td className="px-4 py-2.5 text-slate-700">{resolveDescription(c)}</td>
                                       <td className="px-4 py-2.5 text-right font-medium text-slate-800 tabular-nums">
                                         {c.quantity_per_vin}
                                       </td>

@@ -12,6 +12,7 @@ import {
   Download,
   Filter,
   Loader2,
+  RefreshCw,
   Plus,
   Search,
   SlidersHorizontal,
@@ -32,6 +33,7 @@ import {
 } from "../../../hooks/useFieldFixPagedQuery";
 import { useDashboardWidgetFieldFixes } from "../../../hooks/useDashboardWidgetFieldFixes";
 import { useBudgetOverviewPagedQuery } from "../../../hooks/useBudgetOverviewPagedQuery";
+import { usePartsOverviewPagedQuery } from "../../../hooks/usePartsOverviewPagedQuery";
 import type {
   BudgetCellSet as BudgetCellSetApi,
   BudgetOverviewRow as BudgetOverviewRowApi,
@@ -2232,36 +2234,189 @@ function buildPartsCell(allocation: PartsOverviewRow["allocation"], partConsumed
   };
 }
 
+function formatD2sBlobLabel(path: string | undefined | null): string {
+  if (!path) return "";
+  const base = path.split("/").pop() || path;
+  return base.replace(/^FFP_KPI_Data_/i, "").replace(/\.xlsx$/i, "");
+}
+
+function partsOverviewEmptyMessage(row: PartsOverviewRow) {
+  if (row.hasFieldFixParts) {
+    return "Parts are on file but no D2S allocation data was found for these part numbers.";
+  }
+  return "No parts recorded for this field fix.";
+}
+
+function buildPartsAppliedFiltersFromDraft(input: {
+  search: string;
+  status: string;
+  campaignType: string;
+  region: string;
+  year: string;
+  dateRange: { from?: Date; to?: Date };
+}): DashboardAppliedFilters {
+  const filters: DashboardAppliedFilters = {};
+  if (input.search.trim()) filters.search = input.search.trim();
+  if (input.status.trim()) filters.status = input.status.trim();
+  if (input.campaignType.trim()) filters.campaignType = input.campaignType.trim();
+  if (input.region.trim()) filters.regionId = input.region.trim();
+  if (input.year.trim()) filters.year = input.year.trim();
+  const from = toIsoDateOnly(input.dateRange.from);
+  const to = toIsoDateOnly(input.dateRange.to);
+  if (from) filters.releaseDateFrom = from;
+  if (to) filters.releaseDateTo = to;
+  return filters;
+}
+
 function AdminPartsDetails({ fieldFixes }: { fieldFixes: FieldFix[] }) {
-  const [rows, setRows] = useState<PartsOverviewRow[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const pageSize = 10;
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [draftSearch, setDraftSearch] = useState("");
+  const [draftStatus, setDraftStatus] = useState("");
+  const [draftCampaignType, setDraftCampaignType] = useState("");
+  const [draftRegion, setDraftRegion] = useState("");
+  const [draftYear, setDraftYear] = useState("");
+  const [draftDateRange, setDraftDateRange] = useState<{ from?: Date; to?: Date }>({});
+  const [isDatePopoverOpen, setIsDatePopoverOpen] = useState(false);
+  const [appliedFilters, setAppliedFilters] = useState<DashboardAppliedFilters>({});
+  const [dbRegions, setDbRegions] = useState<Region[]>([]);
+
+  const {
+    rows,
+    total,
+    totals,
+    totalsLoading,
+    currentPage,
+    totalPages,
+    loading,
+    paging,
+    error,
+    setPage,
+    reload: loadPartsOverview,
+    exportAllRows,
+  } = usePartsOverviewPagedQuery({ pageSize, filters: appliedFilters });
+
+  const [d2sStatus, setD2sStatus] = useState<Awaited<ReturnType<typeof api.dashboard.getD2sKpiIngestStatus>> | null>(null);
+  const [syncing, setSyncing] = useState(false);
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
-    setError(null);
-    api.dashboard
-      .getPartsOverview()
-      .then((data) => {
-        if (cancelled) return;
-        setRows(Array.isArray(data) ? data : []);
+    void api.master
+      .getRegions()
+      .then((rows) => {
+        if (!cancelled) setDbRegions(Array.isArray(rows) ? rows : []);
       })
-      .catch((err) => {
-        if (cancelled) return;
-        setError(err instanceof Error ? err.message : "Failed to load Parts Overview");
-        setRows([]);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
+      .catch(() => {
+        if (!cancelled) setDbRegions([]);
       });
     return () => {
       cancelled = true;
     };
   }, []);
 
+  const partsStatusOptions = useMemo(
+    () => dashboardOptionsWithClear(
+      DASHBOARD_STATUS_OPTIONS.map((option) => ({ value: option, label: formatStatus(option) })),
+      "All statuses",
+    ),
+    [],
+  );
+
+  const partsCampaignTypeOptions = useMemo(
+    () => dashboardOptionsWithClear(
+      DASHBOARD_CAMPAIGN_TYPES.map((option) => ({ value: option, label: option })),
+      "All types",
+    ),
+    [],
+  );
+
+  const partsRegionOptions = useMemo(
+    () => dashboardOptionsWithClear(
+      dbRegions
+        .map((r) => ({
+          value: String(r.id || "").trim(),
+          label: String(r.name || r.code || "").trim() || String(r.id),
+        }))
+        .filter((opt) => opt.value && opt.label)
+        .sort((a, b) => a.label.localeCompare(b.label)),
+      "All regions",
+    ),
+    [dbRegions],
+  );
+
+  const partsYearOptions = useMemo(
+    () => dashboardOptionsWithClear(
+      dashboardYearOptions().map((option) => ({ value: option, label: option })),
+      "All years",
+    ),
+    [],
+  );
+
+  const handleApplyPartsFilters = () => {
+    setIsDatePopoverOpen(false);
+    setAppliedFilters(
+      buildPartsAppliedFiltersFromDraft({
+        search: draftSearch,
+        status: draftStatus,
+        campaignType: draftCampaignType,
+        region: draftRegion,
+        year: draftYear,
+        dateRange: draftDateRange,
+      }),
+    );
+  };
+
+  const clearPartsFilters = () => {
+    setDraftSearch("");
+    setDraftStatus("");
+    setDraftCampaignType("");
+    setDraftRegion("");
+    setDraftYear("");
+    setDraftDateRange({});
+    setAppliedFilters({});
+  };
+
+  const hasAppliedPartsFilters = hasActiveDashboardFilters(appliedFilters);
+
+  const loadD2sStatus = () =>
+    api.dashboard
+      .getD2sKpiIngestStatus()
+      .then(setD2sStatus)
+      .catch(() => setD2sStatus(null));
+
+  useEffect(() => {
+    loadD2sStatus();
+  }, []);
+
+  const handleFetchLatestD2s = async () => {
+    setSyncing(true);
+    setSyncNotice(null);
+    try {
+      const result = await api.dashboard.ingestD2sKpiBlob({ force: true });
+      await loadD2sStatus();
+      await loadPartsOverview();
+      if (result.skipped) {
+        setSyncNotice("Azure file unchanged — dashboard data is already up to date.");
+      } else {
+        setSyncNotice(
+          `Synced ${result.rowsInserted.toLocaleString()} rows from ${formatD2sBlobLabel(result.blobPath) || result.blobPath}.`,
+        );
+      }
+    } catch (err) {
+      setSyncNotice(err instanceof Error ? err.message : "Failed to sync from Azure blob");
+    } finally {
+      setSyncing(false);
+    }
+  };
+
   const [expandedId, setExpandedId] = useState<string>("");
   const [expandedKit, setExpandedKit] = useState<{ rowId: string; kit: string } | null>(null);
+
+  useEffect(() => {
+    setExpandedId("");
+    setExpandedKit(null);
+  }, [currentPage]);
 
   // Open the first row by default once data has loaded.
   useEffect(() => {
@@ -2273,35 +2428,34 @@ function AdminPartsDetails({ fieldFixes }: { fieldFixes: FieldFix[] }) {
   const summary = useMemo(() => {
     const totalVinBase = fieldFixes.reduce((sum, ff) => sum + Number(ff.totalVINs ?? 0), 0);
     const completedVinBase = fieldFixes.reduce((sum, ff) => sum + Number(ff.completedVINs ?? 0), 0);
-
-    const totals = rows.reduce(
-      (acc, row) => ({
-        totalPossibleQty: acc.totalPossibleQty + Number(row.allocation?.totalPossibleQty ?? 0),
-        ordersCreatedQty: acc.ordersCreatedQty + Number(row.allocation?.ordersCreatedQty ?? 0),
-        allocatedQty: acc.allocatedQty + Number(row.allocation?.allocatedQty ?? 0),
-        totalShipment: acc.totalShipment + Number(row.allocation?.totalShipment ?? 0),
-        partsConsumed: acc.partsConsumed + Number(row.partConsumed ?? 0),
-      }),
-      { totalPossibleQty: 0, ordersCreatedQty: 0, allocatedQty: 0, totalShipment: 0, partsConsumed: 0 },
-    );
+    const allocatedQty = Number(totals.allocatedQty ?? 0);
+    const partsConsumed = Number(totals.partsConsumed ?? 0);
+    const totalShipment = Number(totals.totalShipment ?? 0);
+    const ordersCreatedQty = Number(totals.ordersCreatedQty ?? 0);
 
     return {
-      partsAllocated: totals.allocatedQty,
-      partsConsumed: totals.partsConsumed,
+      partsAllocated: allocatedQty,
+      partsConsumed,
       partsConsumptionPct:
-        totals.allocatedQty > 0 ? Math.round((totals.partsConsumed / totals.allocatedQty) * 100) : 0,
-      partsShipment: totals.totalShipment,
+        allocatedQty > 0 ? Math.round((partsConsumed / allocatedQty) * 100) : 0,
+      partsShipment: totalShipment,
       partsShipmentPct:
-        totals.ordersCreatedQty > 0
-          ? Math.round((totals.totalShipment / totals.ordersCreatedQty) * 100)
+        ordersCreatedQty > 0
+          ? Math.round((totalShipment / ordersCreatedQty) * 100)
           : 0,
       totalVins: totalVinBase,
       completedVins: completedVinBase,
       vinPct: totalVinBase > 0 ? Math.round((completedVinBase / totalVinBase) * 100) : 0,
     };
-  }, [fieldFixes, rows]);
+  }, [fieldFixes, totals]);
 
-  const handleDownloadPartsOverview = () => {
+  const formatPartsMetric = (value: number, loadingTotals: boolean): string | number => {
+    if (loadingTotals) return "—";
+    return value;
+  };
+
+  const handleDownloadPartsOverview = async () => {
+    const exportRows = await exportAllRows();
     const headers = [
       "Level",
       "CFT / Field Fix",
@@ -2316,7 +2470,7 @@ function AdminPartsDetails({ fieldFixes }: { fieldFixes: FieldFix[] }) {
       "Balance",
     ];
     const csvRows: Array<Array<unknown>> = [];
-    for (const row of rows) {
+    for (const row of exportRows) {
       const ffLabel = row.cftNumber || row.name || row.fieldFixId || "";
       csvRows.push([
         "CFT",
@@ -2443,17 +2597,19 @@ function AdminPartsDetails({ fieldFixes }: { fieldFixes: FieldFix[] }) {
               <p className="text-[15px] font-medium text-[#667085]">Parts Consumption</p>
               <div className="mt-4 flex items-center gap-6">
                 <div className="relative pr-6">
-                  <p className="text-[31px] font-semibold leading-none text-[#364153]">{summary.partsAllocated}</p>
+                  <p className="text-[31px] font-semibold leading-none text-[#364153]">{formatPartsMetric(summary.partsAllocated, totalsLoading)}</p>
                   <p className="mt-1 text-[14px] text-[#667085]">Allocated</p>
                   <div className="absolute right-0 top-1 h-10 w-px bg-[#D9DEE7]" />
                 </div>
                 <div>
-                  <p className="text-[31px] font-semibold leading-none text-[#364153]">{summary.partsConsumed > 0 ? summary.partsConsumed : "—"}</p>
+                  <p className="text-[31px] font-semibold leading-none text-[#364153]">
+                    {totalsLoading ? "—" : summary.partsConsumed > 0 ? summary.partsConsumed : "—"}
+                  </p>
                   <p className="mt-1 text-[14px] text-[#667085]">Consumed</p>
                 </div>
               </div>
             </div>
-            <SemiCircularGauge value={summary.partsConsumptionPct} color="#DC2626" />
+            <SemiCircularGauge value={totalsLoading ? 0 : summary.partsConsumptionPct} color="#DC2626" />
           </div>
         </div>
 
@@ -2463,12 +2619,12 @@ function AdminPartsDetails({ fieldFixes }: { fieldFixes: FieldFix[] }) {
               <p className="text-[15px] font-medium text-[#667085]">Parts Shipment</p>
               <div className="mt-4 flex items-center gap-6">
                 <div>
-                  <p className="text-[31px] font-semibold leading-none text-[#364153]">{summary.partsShipment}</p>
+                  <p className="text-[31px] font-semibold leading-none text-[#364153]">{formatPartsMetric(summary.partsShipment, totalsLoading)}</p>
                   <p className="mt-1 text-[14px] text-[#667085]">Shipment</p>
                 </div>
               </div>
             </div>
-            <SemiCircularGauge value={summary.partsShipmentPct} color="#F97316" />
+            <SemiCircularGauge value={totalsLoading ? 0 : summary.partsShipmentPct} color="#F97316" />
           </div>
         </div>
 
@@ -2494,18 +2650,170 @@ function AdminPartsDetails({ fieldFixes }: { fieldFixes: FieldFix[] }) {
       </div>
 
       <section className="rounded-xl border border-[#E7E7E7] bg-white shadow-[0_1px_2px_rgba(16,24,40,0.05)]">
-        <div className="flex items-center justify-between border-b border-[#EAECF0] px-4 py-4">
-          <h2 className="text-[14px] font-semibold text-[#344054]">Parts Overview List</h2>
-          <Button
-            type="button"
-            variant="outline"
-            className="h-9 w-9 rounded-[10px] border-[#D0D5DD] bg-white p-0 text-[#667085] hover:bg-[#F9FAFB]"
-            onClick={handleDownloadPartsOverview}
-            aria-label="Download Parts Overview List CSV"
-          >
-            <Download className="h-4 w-4" />
-          </Button>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EAECF0] px-4 py-4">
+          <div className="min-w-0 flex-1">
+            <h2 className="text-[14px] font-semibold text-[#344054]">Parts Overview List</h2>
+            <p className="mt-1 text-[12px] text-[#667085]">
+              Allocation quantities from the latest Azure D2S KPI file
+              {d2sStatus?.lastSuccess?.blob_path
+                ? ` (${formatD2sBlobLabel(d2sStatus.lastSuccess.blob_path) || d2sStatus.lastSuccess.blob_path})`
+                : ""}
+              {d2sStatus?.lastSuccess?.finished_at
+                ? ` · last synced ${new Date(d2sStatus.lastSuccess.finished_at).toLocaleString()}`
+                : ""}
+              {d2sStatus?.lastSuccess?.rows_inserted != null
+                ? ` · ${d2sStatus.lastSuccess.rows_inserted.toLocaleString()} rows`
+                : ""}
+            </p>
+            {syncNotice ? <p className="mt-1 text-[12px] text-[#475467]">{syncNotice}</p> : null}
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              className={cn(
+                "h-9 gap-2 rounded-[10px] border-[#D0D5DD] bg-white px-3 text-[13px] hover:bg-[#F9FAFB]",
+                filtersOpen || hasAppliedPartsFilters ? "text-[#FF2D20]" : "text-[#344054]",
+              )}
+              onClick={() => setFiltersOpen((open) => !open)}
+            >
+              <Filter className="h-4 w-4" />
+              Filters
+              {hasAppliedPartsFilters ? (
+                <span className="rounded-full bg-[#FF2D20] px-1.5 py-0.5 text-[10px] font-semibold text-white">On</span>
+              ) : null}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              className="h-9 gap-2 rounded-[10px] border-[#D0D5DD] bg-white px-3 text-[13px] text-[#344054] hover:bg-[#F9FAFB]"
+              onClick={handleFetchLatestD2s}
+              disabled={syncing || loading || d2sStatus?.configured === false}
+              title={
+                d2sStatus?.configured === false
+                  ? "Azure D2S blob is not configured on the server"
+                  : "Download the latest FFP_KPI_Data file from Azure and refresh parts allocation"
+              }
+            >
+              {syncing ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+              Fetch latest
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              className="h-9 w-9 rounded-[10px] border-[#D0D5DD] bg-white p-0 text-[#667085] hover:bg-[#F9FAFB]"
+              onClick={handleDownloadPartsOverview}
+              aria-label="Download Parts Overview List CSV"
+            >
+              <Download className="h-4 w-4" />
+            </Button>
+          </div>
         </div>
+
+        {filtersOpen ? (
+          <div className="border-b border-[#EAECF0] px-4 py-3">
+            <div className="rounded-[12px] border border-[#EAECF0] bg-white px-3 py-3">
+              <div className="flex flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-center">
+                <div className="relative w-full lg:max-w-[260px]">
+                  <Search className="pointer-events-none absolute left-3.5 top-1/2 z-[1] h-[14px] w-[14px] -translate-y-1/2 text-[#9CA3AF]" />
+                  <Input
+                    value={draftSearch}
+                    onChange={(event) => setDraftSearch(event.target.value)}
+                    placeholder="Search by CFT Number or Name..."
+                    className="h-10 rounded-[8px] border border-[#E5E7EB] bg-[#F9FAFB] !pl-9 pr-3 text-[14px] leading-5 text-[#475467] shadow-none placeholder:font-medium placeholder:leading-5 placeholder:text-[#9CA3AF] focus:border-[#E5E7EB] focus:bg-white focus:ring-0"
+                  />
+                </div>
+
+                <DropdownSelect
+                  value={toDashboardFilterSelectValue(draftStatus)}
+                  onValueChange={(value: string) => setDraftStatus(fromDashboardFilterSelectValue(value))}
+                  placeholder="Status"
+                  options={partsStatusOptions}
+                  triggerClassName="!h-10 !min-w-[150px] !rounded-[10px] !border-[#D0D5DD] !px-3 !text-[13px] !font-medium !text-[#475467]"
+                  contentClassName="!rounded-[14px] !border-[#EAECF0] !p-2"
+                  itemClassName="!min-h-10 !rounded-[10px] !px-3 !text-[13px]"
+                  searchable
+                />
+
+                <DropdownSelect
+                  value={toDashboardFilterSelectValue(draftCampaignType)}
+                  onValueChange={(value: string) => setDraftCampaignType(fromDashboardFilterSelectValue(value))}
+                  placeholder="Field Fix Type"
+                  options={partsCampaignTypeOptions}
+                  triggerClassName="!h-10 !min-w-[170px] !rounded-[10px] !border-[#D0D5DD] !px-3 !text-[13px] !font-medium !text-[#475467]"
+                  contentClassName="!rounded-[14px] !border-[#EAECF0] !p-2"
+                  itemClassName="!min-h-10 !rounded-[10px] !px-3 !text-[13px]"
+                  searchable
+                />
+
+                <DropdownSelect
+                  value={toDashboardFilterSelectValue(draftRegion)}
+                  onValueChange={(value: string) => setDraftRegion(fromDashboardFilterSelectValue(value))}
+                  placeholder="Region"
+                  options={partsRegionOptions}
+                  triggerClassName="!h-10 !min-w-[150px] !rounded-[10px] !border-[#D0D5DD] !px-3 !text-[13px] !font-medium !text-[#475467]"
+                  contentClassName="!rounded-[14px] !border-[#EAECF0] !p-2"
+                  itemClassName="!min-h-10 !rounded-[10px] !px-3 !text-[13px]"
+                  searchable
+                />
+
+                <DropdownSelect
+                  value={toDashboardFilterSelectValue(draftYear)}
+                  onValueChange={(value: string) => setDraftYear(fromDashboardFilterSelectValue(value))}
+                  placeholder="Year"
+                  options={partsYearOptions}
+                  triggerClassName="!h-10 !min-w-[120px] !rounded-[10px] !border-[#D0D5DD] !px-3 !text-[13px] !font-medium !text-[#475467]"
+                  contentClassName="!rounded-[14px] !border-[#EAECF0] !p-2"
+                  itemClassName="!min-h-10 !rounded-[10px] !px-3 !text-[13px]"
+                  searchable
+                />
+
+                <Popover open={isDatePopoverOpen} onOpenChange={setIsDatePopoverOpen}>
+                  <PopoverTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className={cn(
+                        "h-10 min-w-[200px] justify-start gap-2 rounded-[10px] border-[#D0D5DD] bg-white px-3 text-[13px] font-medium text-[#475467] hover:bg-[#F9FAFB]",
+                        !draftDateRange.from && !draftDateRange.to && "text-[#667085]",
+                      )}
+                    >
+                      <CalendarIcon className="h-4 w-4 shrink-0 text-[#667085]" />
+                      {formatDateRangeLabel(draftDateRange) || "Release Date"}
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent align="start" className="w-auto rounded-[12px] border-[#EAECF0] p-0 shadow-[0_12px_28px_rgba(16,24,40,0.12)]">
+                    <Calendar
+                      mode="range"
+                      selected={draftDateRange.from || draftDateRange.to ? { from: draftDateRange.from, to: draftDateRange.to } : undefined}
+                      onSelect={(range) => setDraftDateRange({ from: range?.from, to: range?.to })}
+                      numberOfMonths={2}
+                    />
+                  </PopoverContent>
+                </Popover>
+
+                <div className="flex flex-wrap items-center gap-2 lg:ml-auto">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={clearPartsFilters}
+                    className="h-10 rounded-[10px] border-[#D0D5DD] px-4 text-[14px] font-medium text-[#667085] hover:bg-[#F9FAFB]"
+                  >
+                    Clear
+                  </Button>
+                  <Button
+                    type="button"
+                    onClick={handleApplyPartsFilters}
+                    className={DASHBOARD_PRIMARY_ACTION_BUTTON_CLASS}
+                  >
+                    <Filter className="h-4 w-4 shrink-0 text-[#D80C0C]" />
+                    Apply
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : null}
 
         <div className="overflow-x-auto rounded-b-xl">
           <table className="w-full min-w-[1180px] border-separate border-spacing-0">
@@ -2604,7 +2912,7 @@ function AdminPartsDetails({ fieldFixes }: { fieldFixes: FieldFix[] }) {
                                 {row.kits.length === 0 ? (
                                   <tr className="bg-white">
                                     <td colSpan={8} className="border-b border-[#EAECF0] px-3 py-6 text-center text-[12px] font-normal text-[#98A2B3]">
-                                      No matching parts found for this CFT.
+                                      {partsOverviewEmptyMessage(row)}
                                     </td>
                                   </tr>
                                 ) : (
@@ -2652,6 +2960,40 @@ function AdminPartsDetails({ fieldFixes }: { fieldFixes: FieldFix[] }) {
               })}
             </tbody>
           </table>
+        </div>
+
+        <div className="flex flex-col gap-3 border-t border-[#EAECF0] px-4 py-3 text-[12px] text-[#667085] sm:flex-row sm:items-center sm:justify-between">
+          <span>
+            {paging
+              ? "Please wait..."
+              : `Showing ${total === 0 ? 0 : (currentPage - 1) * pageSize + 1}–${Math.min(currentPage * pageSize, total)} of ${total}`}
+          </span>
+          <div className="flex items-center gap-2">
+            <span className="flex h-8 min-w-8 items-center justify-center rounded-[10px] border border-[#D0D5DD] bg-white px-2 text-[12px] font-semibold text-[#344054]">
+              {currentPage}
+            </span>
+            <span>of {totalPages}</span>
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              className="h-8 w-8 rounded-[8px] border-[#D0D5DD] bg-white text-[#667085]"
+              disabled={loading || paging || currentPage <= 1}
+              onClick={() => setPage(Math.max(1, currentPage - 1))}
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              className="h-8 w-8 rounded-[8px] border-[#D0D5DD] bg-white text-[#667085]"
+              disabled={loading || paging || currentPage >= totalPages}
+              onClick={() => setPage(Math.min(totalPages, currentPage + 1))}
+            >
+              <ChevronRight className="h-4 w-4" />
+            </Button>
+          </div>
         </div>
       </section>
     </div>

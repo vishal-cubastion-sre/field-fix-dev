@@ -1,21 +1,12 @@
 import masterService from '../services/masterService.js';
+import { parseMasterListQuery } from '../../../utils/queryParams.js';
 
 class MasterController {
   async getAll(req, res, next) {
     try {
       const { type } = req.params;
       
-      // Handle isActive filter - accept both "1"/"true" and "0"/"false"
-      let isActive = undefined;
-      if (req.query.isActive !== undefined) {
-        const value = req.query.isActive.toString().toLowerCase();
-        isActive = value === 'true' || value === '1';
-      }
-      
-      const filters = {
-        isActive: isActive,
-        search: req.query.search
-      };
+      const filters = parseMasterListQuery(req.query);
       const records = await masterService.getAll(type, filters);
       res.json(records);
     } catch (error) {

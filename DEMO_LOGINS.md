@@ -28,7 +28,7 @@ DELETE FROM app_seed_flags WHERE flag_key = 'screen_access_baseline_v1';
 
 Then run the seeder again.
 
-Ensure your `.env` has the same `PG_*` (and optional `JWT_SECRET`) used by the main backend so the user-management module uses the same database.
+Ensure your `.env` has the same `PG_*` and `JWT_SECRET` used by the main backend so the user-management module uses the same database.
 
 Set `SEED_USER_PASSWORD` in `backend/.env` before running the seeder. All seeded users (admin + demo roles) share that password. If unset, the seeder generates a one-time random password and prints it in the console.
 

@@ -118,6 +118,7 @@ export function FieldFixOverviewSection({
             <dl>
               <DetailRow label={t("fieldFix.labelCftNumber")}>{fieldFix.cftNumber || em}</DetailRow>
               <DetailRow label={t("fieldFix.labelCftTeam")}>{fieldFix.cftType || em}</DetailRow>
+              <DetailRow label={t("fieldFix.labelManufacturerKey")}>{fieldFix.manufacturerKey || em}</DetailRow>
               <DetailRow label={t("fieldFix.overviewSubAggregate")}>{fieldFix.subAggregate || em}</DetailRow>
               <DetailRow label={t("fieldFix.labelAggregate")}>{fieldFix.aggregate || em}</DetailRow>
               <DetailRow label={t("fieldFix.overviewWorkingSteps")}>{procedureCount}</DetailRow>

@@ -23,6 +23,10 @@ import { fileURLToPath } from 'url';
 import PizZip from 'pizzip';
 import { query } from '../config/database.js';
 import { parseCsv } from './import_dashboard_demo_csv_pack.js';
+import {
+    getDemoPackAllowedRoots,
+    resolveDemoPackZipPath,
+} from '../utils/demoPackPath.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -30,20 +34,12 @@ const __dirname = path.dirname(__filename);
 const MONEY_TOL = 1; // JPY rounding tolerance
 const PCT_TOL = 0.005; // percentage point tolerance
 
-function defaultZipPath() {
-    const candidates = [
-        path.resolve(process.cwd(), 'ffp_dashboard_demo_csv_pack.zip'),
-        path.resolve(__dirname, '../../ffp_dashboard_demo_csv_pack.zip'),
-        path.resolve(process.env.HOME || '', 'Downloads/ffp_dashboard_demo_csv_pack.zip'),
-    ];
-    for (const c of candidates) {
-        if (fs.existsSync(c)) return c;
-    }
-    return candidates[0];
-}
+const DEMO_PACK_REPO_ROOT = path.resolve(__dirname, '../..');
+const DEMO_PACK_ALLOWED_ROOTS = getDemoPackAllowedRoots(DEMO_PACK_REPO_ROOT);
 
 function loadExpected(zipPath) {
-    const buf = fs.readFileSync(zipPath);
+    const safeZipPath = resolveDemoPackZipPath(zipPath, DEMO_PACK_ALLOWED_ROOTS);
+    const buf = fs.readFileSync(safeZipPath);
     const zip = new PizZip(buf);
     const file = zip.file('26_expected_dashboard_rollup.csv');
     if (!file) throw new Error('26_expected_dashboard_rollup.csv missing from ZIP');
@@ -259,7 +255,7 @@ async function main() {
     const args = process.argv.slice(2);
     const strict = args.includes('--strict');
     const positional = args.filter((a) => !a.startsWith('--'));
-    const zipPath = positional[0] ? path.resolve(positional[0]) : defaultZipPath();
+    const zipPath = resolveDemoPackZipPath(positional[0], DEMO_PACK_ALLOWED_ROOTS);
     console.log(`Validating rollups against ${zipPath}`);
 
     const expectedRows = loadExpected(zipPath);

@@ -22,6 +22,7 @@ import "../FieldFixList.css";
 import { PageHeader, PagePanel } from "../layout";
 import { formatFieldFixCampaignType, formatFieldFixListStatusForRow } from "../../utils/fieldFixListI18n";
 import { FieldFixListDataGrid } from "../field-fix/FieldFixListDataGrid";
+import { buildFieldFixListColumnFilterBundle } from "../field-fix/fieldFixListColumnFilterBundle";
 
 type TabItem = {
   id: string;
@@ -42,13 +43,15 @@ export function ROFieldFixList({ viewType, onViewDetail, listQuery, fieldFixGetB
     currentPage,
     totalPages,
     endIndex,
-    loading,
     tabCounts,
     searchQuery,
     setSearchQuery,
     setPage,
     exportCsv,
+    clearAllFilters,
   } = listQuery;
+
+  const columnFilterBundle = buildFieldFixListColumnFilterBundle(listQuery);
 
   const tabs: TabItem[] = useMemo(
     () =>
@@ -121,8 +124,6 @@ export function ROFieldFixList({ viewType, onViewDetail, listQuery, fieldFixGetB
 
   const listGridLayout = viewType === "ro-released" || viewType === "ro-hold" ? "wide" : "compact";
 
-  if (loading && items.length === 0) return null;
-
   return (
     <div className="manage-users-container">
       <PagePanel className="user-management-wrapper">
@@ -177,18 +178,11 @@ export function ROFieldFixList({ viewType, onViewDetail, listQuery, fieldFixGetB
               <PopoverContent align="end" className="w-[220px] rounded-[14px] border border-[#EAECF0] p-3">
                 <div className="text-[12px] font-semibold text-[#344054]">Filters</div>
                 <div className="mt-1 text-[12px] text-[#667085]">
-                  Use search + tabs. More filters can be added when needed.
+                  Use column filter icons in the table headers, or search above.
                 </div>
               </PopoverContent>
             </Popover>
-            <button
-              type="button"
-              className="clear-button"
-              onClick={() => {
-                setSearchQuery("");
-                setPage(1);
-              }}
-            >
+            <button type="button" className="clear-button" onClick={clearAllFilters}>
               {t("dashboard.clear")}
             </button>
             <button type="button" className="field-fix-export-button" onClick={() => void exportCsv()}>
@@ -205,6 +199,7 @@ export function ROFieldFixList({ viewType, onViewDetail, listQuery, fieldFixGetB
           onViewDetail={onViewDetail}
           getStatusBadgeVariant={getStatusBadgeVariant}
           getStatusLabel={getStatusLabel}
+          columnFilterBundle={columnFilterBundle}
         />
         <Pagination
           currentPage={currentPage}

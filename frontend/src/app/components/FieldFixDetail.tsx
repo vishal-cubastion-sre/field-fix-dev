@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { FieldFix, UserRole } from "../App";
 import { api } from "../../lib/api";
 import type { FieldFixPart, ApprovalHistoryEntry } from "../../lib/api";
+import { useFieldFixApprovalHistory } from "../../hooks/useFieldFixApprovalHistory";
 import { Button } from "./ui/button";
 import { Badge } from "./ui/badge";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "./ui/tabs";
@@ -39,6 +40,9 @@ import {
   type PipelineMilestoneState,
 } from "./field-fix/buildPipelineMilestones";
 import { VersionHistoryDialog } from "./VersionHistoryDialog";
+import { FieldFixVersionViewerDialog } from "./field-fix/FieldFixVersionViewerDialog";
+import { SignatureCaptureDialog, type SignatureSubmission } from "./signatures/SignatureCaptureDialog";
+import DocumentsTabV2 from "./field-fix/DocumentsTabV2";
 import { cn } from "./ui/utils";
 import { useAuth } from "../../context/AuthContext";
 import { canAccessFieldFixNotifications } from "../../modules/notifications/utils/fieldFixNotificationAccess";
@@ -89,12 +93,15 @@ export function FieldFixDetail({ fieldFix, userRole, onBack, onUpdateStatus, onR
   const [showReturnDialog, setShowReturnDialog] = useState(false);
   const [returnRemarks, setReturnRemarks] = useState("");
   const [showApproveDialog, setShowApproveDialog] = useState(false);
+  const [showSignatureDialog, setShowSignatureDialog] = useState(false);
+  const [signatureDialogPurpose, setSignatureDialogPurpose] = useState<"qm" | "cs">("qm");
   const [approveRemarks, setApproveRemarks] = useState("");
   const [activeDocTab, setActiveDocTab] = useState<"cover_letter" | "work_order">("cover_letter");
   const [showVersionHistory, setShowVersionHistory] = useState(false);
+  const [viewingVersion, setViewingVersion] = useState<string | null>(null);
   const [parts, setParts] = useState<FieldFixPart[]>([]);
   const [partsLoading, setPartsLoading] = useState(false);
-  const [approvalHistory, setApprovalHistory] = useState<ApprovalHistoryEntry[]>([]);
+  const { approvalHistory, fetchApprovalHistory } = useFieldFixApprovalHistory(fieldFix?.id);
   const [reminding, setReminding] = useState(false);
   const [remindFeedback, setRemindFeedback] = useState<string | null>(null);
 
@@ -105,18 +112,6 @@ export function FieldFixDetail({ fieldFix, userRole, onBack, onUpdateStatus, onR
     setPartsLoading(true);
     api.parts.getByFieldFix(fieldFix.id).then(setParts).catch(() => setParts([])).finally(() => setPartsLoading(false));
   }, [fieldFix?.id, fieldFix?.partsNotApplicable]);
-
-  const fetchApprovalHistory = useCallback(() => {
-    if (!fieldFix?.id) return;
-    api.fieldFixes
-      .getApprovalHistory(fieldFix.id)
-      .then((data) => setApprovalHistory(Array.isArray(data) ? data : []))
-      .catch(() => setApprovalHistory([]));
-  }, [fieldFix?.id]);
-
-  useEffect(() => {
-    fetchApprovalHistory();
-  }, [fetchApprovalHistory]);
 
   const procedures: WorkProcedure[] = useMemo(
     () => mapApiProceduresToWork(fieldFix.procedures),
@@ -213,7 +208,19 @@ export function FieldFixDetail({ fieldFix, userRole, onBack, onUpdateStatus, onR
     return status.replace(/_/g, " ").toUpperCase();
   };
 
-  const handleApproveConfirm = async () => {
+  /**
+   * Step 1: validate role + open the signature dialog. The actual approve call
+   * happens from the signature dialog's onSubmit (so we can include the captured
+   * signature payload in the same request).
+   */
+  const handleApproveConfirm = () => {
+    if (!QM_APPROVER_ROLES.includes(userRole)) return;
+    setShowApproveDialog(false);
+    setSignatureDialogPurpose("qm");
+    setShowSignatureDialog(true);
+  };
+
+  const handleApproveWithSignature = async (signature: SignatureSubmission) => {
     if (!QM_APPROVER_ROLES.includes(userRole)) return;
     setApproving(true);
     try {
@@ -221,27 +228,41 @@ export function FieldFixDetail({ fieldFix, userRole, onBack, onUpdateStatus, onR
         role: userRole as "fa_staff" | "pst_l4" | "qm_l4" | "qm_l3",
         remarks: approveRemarks.trim(),
         actedBy: user?.name || user?.email || undefined,
+        signature,
       });
-      setShowApproveDialog(false);
+      setShowSignatureDialog(false);
       setApproveRemarks("");
       fetchApprovalHistory();
       onRefresh?.();
     } catch (e) {
       console.error("Approve failed", e);
+      throw e;
     } finally {
       setApproving(false);
     }
   };
 
-  const handleCsApprove = async () => {
+  const handleCsApproveConfirm = () => {
+    if (!canCsApproverAct) return;
+    setSignatureDialogPurpose("cs");
+    setShowSignatureDialog(true);
+  };
+
+  const handleCsApproveWithSignature = async (signature: SignatureSubmission) => {
     if (!canCsApproverAct) return;
     setApproving(true);
     try {
-      await api.fieldFixes.csApprove(fieldFix.id, { remarks: "" });
+      await api.fieldFixes.csApprove(fieldFix.id, {
+        remarks: approveRemarks.trim(),
+        signature,
+      });
+      setShowSignatureDialog(false);
+      setApproveRemarks("");
       fetchApprovalHistory();
       onRefresh?.();
     } catch (e) {
       console.error("CS approve failed", e);
+      throw e;
     } finally {
       setApproving(false);
     }
@@ -387,7 +408,7 @@ export function FieldFixDetail({ fieldFix, userRole, onBack, onUpdateStatus, onR
                 <Button size="sm" variant="outline" className="border-red-200 text-red-700 hover:bg-red-50" onClick={() => setShowReturnDialog(true)}>
                   {t("fieldFix.detailReturn")}
                 </Button>
-                <Button size="sm" className="bg-emerald-600 hover:bg-emerald-700 text-white" onClick={handleCsApprove} disabled={approving}>
+                <Button size="sm" className="bg-emerald-600 hover:bg-emerald-700 text-white" onClick={handleCsApproveConfirm} disabled={approving}>
                   {approving ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
                   {approving ? t("fieldFix.detailProcessing") : t("fieldFix.detailApprove")}
                 </Button>
@@ -523,7 +544,10 @@ export function FieldFixDetail({ fieldFix, userRole, onBack, onUpdateStatus, onR
               />
             </TabsContent>
 
-            <TabsContent value="documents" className="mt-0">
+            <TabsContent value="documents" className="mt-0 space-y-6">
+              {/* New per-scope (WSC bucket / region) document generation cards */}
+              <DocumentsTabV2 fieldFixId={fieldFix.id} defaultFlow="QM" canGenerate={true} />
+              {/* Live preview of the in-flight cover letter / work order data — useful pre-generate */}
               <DocumentsContent
                 fieldFix={fieldFix}
                 activeDocTab={activeDocTab}
@@ -592,6 +616,19 @@ export function FieldFixDetail({ fieldFix, userRole, onBack, onUpdateStatus, onR
         </DialogContent>
       </Dialog>
 
+      <SignatureCaptureDialog
+        open={showSignatureDialog}
+        onOpenChange={(open) => {
+          setShowSignatureDialog(open);
+          if (!open) {
+            setApproving(false);
+          }
+        }}
+        approverLabel={userRole}
+        onSubmit={signatureDialogPurpose === "cs" ? handleCsApproveWithSignature : handleApproveWithSignature}
+        submitting={approving}
+      />
+
       <Dialog open={showReturnDialog} onOpenChange={setShowReturnDialog}>
         <DialogContent className="max-w-md">
           <DialogHeader>
@@ -633,8 +670,20 @@ export function FieldFixDetail({ fieldFix, userRole, onBack, onUpdateStatus, onR
       <VersionHistoryDialog
         open={showVersionHistory}
         onOpenChange={setShowVersionHistory}
+        fieldFixId={fieldFix.id}
         fieldFixName={fieldFix.name}
         versions={versionTimeline}
+        onViewVersion={setViewingVersion}
+      />
+
+      <FieldFixVersionViewerDialog
+        open={!!viewingVersion}
+        onOpenChange={(open) => {
+          if (!open) setViewingVersion(null);
+        }}
+        fieldFixId={fieldFix.id}
+        fieldFixName={fieldFix.name}
+        versionLabel={viewingVersion}
       />
     </div>
   );

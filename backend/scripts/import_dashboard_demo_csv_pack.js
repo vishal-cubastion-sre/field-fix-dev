@@ -37,9 +37,15 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import PizZip from 'pizzip';
 import { getClient } from '../config/database.js';
+import {
+    getDemoPackAllowedRoots,
+    resolveDemoPackZipPath,
+} from '../utils/demoPackPath.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+const DEMO_PACK_REPO_ROOT = path.resolve(__dirname, '../..');
+const DEMO_PACK_ALLOWED_ROOTS = getDemoPackAllowedRoots(DEMO_PACK_REPO_ROOT);
 
 // ---------- CSV parsing (RFC 4180-ish; quoted fields with commas/newlines/escaped quotes) ----------
 
@@ -1020,24 +1026,13 @@ async function resyncSequences(client) {
 
 // ---------- main runner ----------
 
-function defaultZipPath() {
-    const candidates = [
-        path.resolve(process.cwd(), 'ffp_dashboard_demo_csv_pack.zip'),
-        path.resolve(__dirname, '../../ffp_dashboard_demo_csv_pack.zip'),
-        path.resolve(process.env.HOME || '', 'Downloads/ffp_dashboard_demo_csv_pack.zip'),
-    ];
-    for (const c of candidates) {
-        if (fs.existsSync(c)) return c;
-    }
-    return candidates[0];
-}
-
 async function importPack(zipPath, { dryRun = false } = {}) {
-    if (!fs.existsSync(zipPath)) {
-        throw new Error(`ZIP not found at ${zipPath}`);
+    const safeZipPath = resolveDemoPackZipPath(zipPath, DEMO_PACK_ALLOWED_ROOTS);
+    if (!fs.existsSync(safeZipPath)) {
+        throw new Error(`ZIP not found at ${safeZipPath}`);
     }
-    console.log(`Importing demo pack: ${zipPath}`);
-    const buf = fs.readFileSync(zipPath);
+    console.log(`Importing demo pack: ${safeZipPath}`);
+    const buf = fs.readFileSync(safeZipPath);
     const zip = new PizZip(buf);
 
     const loadOrderFile = zip.file('00_load_order.csv');
@@ -1116,7 +1111,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const rawArgs = process.argv.slice(2);
     const dryRun = rawArgs.includes('--dry-run');
     const positional = rawArgs.filter((a) => !a.startsWith('--'));
-    const zipPath = positional[0] ? path.resolve(positional[0]) : defaultZipPath();
+    const zipPath = resolveDemoPackZipPath(positional[0], DEMO_PACK_ALLOWED_ROOTS);
 
     importPack(zipPath, { dryRun })
         .then(() => process.exit(0))

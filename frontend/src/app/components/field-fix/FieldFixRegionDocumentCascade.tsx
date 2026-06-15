@@ -37,14 +37,15 @@ export function FieldFixRegionDocumentCascade({
     >
       <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-[#344054]">Region document cascade</p>
       <div className="min-w-0 max-w-full overflow-x-auto">
-        <table className="w-full min-w-[480px] border-collapse text-left">
+        <table className="w-full min-w-[560px] border-collapse text-left">
           <thead>
             <tr className="border-b border-[#EEF2F6] text-[10px] font-semibold uppercase text-[#667085]">
               <th className="py-2 pr-2 font-medium">Region</th>
               <th className="py-2 px-1 font-medium">CS docs</th>
               <th className="py-2 px-1 font-medium">To CS appr.</th>
               <th className="py-2 px-1 font-medium">CS appr.</th>
-              <th className="py-2 pl-1 font-medium">Released RO</th>
+              <th className="py-2 px-1 font-medium">Released RO</th>
+              <th className="py-2 pl-1 font-medium">Released GD</th>
             </tr>
           </thead>
           <tbody>
@@ -73,7 +74,8 @@ export function FieldFixRegionDocumentCascade({
                   <td className="py-2 px-1 align-top text-[#475467]">{formatStepDate(r.documents_generated_at)}</td>
                   <td className="py-2 px-1 align-top text-[#475467]">{formatStepDate(r.released_to_cs_approver_at)}</td>
                   <td className="py-2 px-1 align-top text-[#475467]">{formatStepDate(r.cs_approver_approved_at)}</td>
-                  <td className="py-2 pl-1 align-top text-[#475467]">{formatStepDate(r.released_to_rc_at)}</td>
+                  <td className="py-2 px-1 align-top text-[#475467]">{formatStepDate(r.released_to_rc_at)}</td>
+                  <td className="py-2 pl-1 align-top text-[#475467]">{formatStepDate(r.released_to_gd_at)}</td>
                 </tr>
               );
             })}

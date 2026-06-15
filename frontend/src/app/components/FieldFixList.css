@@ -46,11 +46,20 @@
   font-size: 0.875rem;
   font-weight: 500;
   cursor: pointer;
-  transition: background 0.2s;
+  transition: background 0.2s, box-shadow 0.2s;
+  box-shadow: 0px 1px 2px 0px rgba(0, 0, 0, 0.05);
 }
 
-.field-fix-export-button:hover {
-  background: #fff3f3;
+button.field-fix-export-button {
+  border: 1px solid var(--Strokes-Primary, #d80c0c) !important;
+  padding: 0.5rem 1rem !important;
+  background: #fff !important;
+  font-weight: 500;
+}
+
+.field-fix-export-button:hover,
+button.field-fix-export-button:hover {
+  background: #fff3f3 !important;
 }
 
 .field-fix-icon-button {

@@ -1,5 +1,6 @@
 import userService from '../services/userService.js';
 import { validationResult } from 'express-validator';
+import { parseUserListQuery } from '../../../utils/queryParams.js';
 
 function toActiveProfileDto(user) {
   if (!user) return null;
@@ -34,17 +35,7 @@ function toActiveProfileDto(user) {
 class UserController {
   async getAll(req, res, next) {
     try {
-      const roleIdRaw = req.query.roleId;
-      const roleIdParsed =
-        roleIdRaw !== undefined && roleIdRaw !== ''
-          ? parseInt(String(roleIdRaw), 10)
-          : undefined;
-      const filters = {
-        isActive: req.query.isActive !== undefined ? req.query.isActive === 'true' : undefined,
-        roleId: roleIdParsed !== undefined && !Number.isNaN(roleIdParsed) ? roleIdParsed : undefined,
-        search: req.query.search
-      };
-      const users = await userService.getAll(filters);
+      const users = await userService.getAll(parseUserListQuery(req.query));
       res.json(users);
     } catch (error) {
       res.status(500).json({ error: error.message });

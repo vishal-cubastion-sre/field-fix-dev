@@ -25,6 +25,17 @@ export function Sidebar() {
   const allMenuItems: MenuItem[] = useMemo(
     () => [
       {
+        nameKey: 'universalSearch',
+        path: '/universal-search',
+        iconSvg: (
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="9" cy="9" r="5.5" stroke="currentColor" strokeWidth="1.5" fill="none" />
+            <path d="M13 13L17 17" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+          </svg>
+        ),
+        accessObjectName: 'UNIVERSAL_SEARCH',
+      },
+      {
         nameKey: 'dashboard',
         path: '/dashboard',
         iconSvg: (
@@ -36,17 +47,6 @@ export function Sidebar() {
           </svg>
         ),
         accessObjectName: 'DASHBOARD',
-      },
-      {
-        nameKey: 'universalSearch',
-        path: '/universal-search',
-        iconSvg: (
-          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <circle cx="9" cy="9" r="5.5" stroke="currentColor" strokeWidth="1.5" fill="none" />
-            <path d="M13 13L17 17" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-          </svg>
-        ),
-        accessObjectName: 'UNIVERSAL_SEARCH',
       },
       {
         nameKey: 'masterModel',

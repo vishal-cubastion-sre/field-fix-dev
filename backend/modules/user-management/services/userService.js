@@ -15,6 +15,7 @@ import {
 } from '../../../services/bellNotificationEmail.js';
 import { parseExternalEmailList, findUsersByNormalizedEmails } from '../../../utils/manualEmailRecipients.js';
 import { htmlToPlainText } from '../../../services/MailService.js';
+import { sendUserAddition } from '../../../services/FieldFixEmailService.js';
 
 const BROADCAST_USER_LIMIT = 5000;
 
@@ -513,7 +514,11 @@ class UserService {
         country,
       });
       await client.query('COMMIT');
-      return await User.findById(newUserId);
+      const created = await User.findById(newUserId);
+      if (created?.email) {
+        sendUserAddition(created, userData.added_by_name ? { name: userData.added_by_name } : null);
+      }
+      return created;
     } catch (error) {
       await client.query('ROLLBACK');
       throw error;

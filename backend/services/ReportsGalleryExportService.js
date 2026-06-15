@@ -1,6 +1,13 @@
 import { query } from '../config/database.js';
 import { csvLine } from '../utils/csv.js';
-import { buildVisibilitySql } from '../models/SearchModel.js';
+import {
+  applyFieldFixCountryFilter,
+  applyFieldFixRegionFilter,
+  applyVinCountryFilter,
+  applyVinRegionFilter,
+  buildVisibilitySql,
+  parseUuidIdList,
+} from '../models/SearchModel.js';
 import { sanitizeSearchFilters, sanitizeSearchText } from '../utils/searchFilters.js';
 
 /** Maximum rows per Reports Gallery export (CSV / Excel / PDF). */
@@ -147,8 +154,8 @@ function buildFieldFixWhere({ q = '', scope = 'all', filters: rawFilters = {}, r
     if (typeList.length === 1) add2(`ff.campaign_type = $X`, typeList[0]);
     else if (typeList.length > 1) add2(`ff.campaign_type = ANY($X::text[])`, typeList);
   }
-  if (filters?.region_id) add2(`ff.region_id = $X::uuid`, String(filters.region_id));
-  if (filters?.country_id) add2(`ff.country_id = $X::uuid`, String(filters.country_id));
+  applyFieldFixRegionFilter(add2, parseUuidIdList(filters, 'region_ids', 'region_id'));
+  applyFieldFixCountryFilter(add2, parseUuidIdList(filters, 'country_ids', 'country_id'));
   if (filters?.vehicle_model_id) add2(`ff.vehicle_model_id = $X::uuid`, String(filters.vehicle_model_id));
   if (filters?.release_date_from) add2(`ff.qm_release_date >= $X::date`, String(filters.release_date_from));
   if (filters?.release_date_to) add2(`ff.qm_release_date <= $X::date`, String(filters.release_date_to));
@@ -201,8 +208,8 @@ function buildVinWhere({ q = '', filters: rawFilters = {}, rcRegionIds, gdCountr
     if (typeList.length === 1) add2(`ff.campaign_type = $X`, typeList[0]);
     else if (typeList.length > 1) add2(`ff.campaign_type = ANY($X::text[])`, typeList);
   }
-  if (filters?.region_id) add2(`ff.region_id = $X::uuid`, String(filters.region_id));
-  if (filters?.country_id) add2(`ff.country_id = $X::uuid`, String(filters.country_id));
+  applyVinRegionFilter(add2, parseUuidIdList(filters, 'region_ids', 'region_id'));
+  applyVinCountryFilter(add2, parseUuidIdList(filters, 'country_ids', 'country_id'));
   if (filters?.vehicle_model_id) add2(`ff.vehicle_model_id = $X::uuid`, String(filters.vehicle_model_id));
   if (filters?.release_date_from) add2(`ff.qm_release_date >= $X::date`, String(filters.release_date_from));
   if (filters?.release_date_to) add2(`ff.qm_release_date <= $X::date`, String(filters.release_date_to));

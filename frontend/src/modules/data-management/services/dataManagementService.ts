@@ -1,4 +1,4 @@
-import { API_URL, request, requestFormData } from '../../../lib/api';
+import { API_URL, fetchBlobWithFilenameGet, request, requestFormData, triggerBlobDownload } from '../../../lib/api';
 
 export type SchemaTable = {
   name: string;
@@ -186,6 +186,7 @@ export const dataManagementService = {
     return request<RowsResponse>(url);
   },
 
+  /** @deprecated Prefer exportRowsCsvToFile — Bearer auth, no token in URL. */
   exportRowsCsvUrl: (
     tableName: string,
     params: { sortColumn?: string; sortDir?: 'asc' | 'desc'; search?: string; filters?: TableFilter[] } = {}
@@ -195,11 +196,25 @@ export const dataManagementService = {
     if (params.sortDir) qs.append('sortDir', params.sortDir);
     if (params.search) qs.append('search', params.search);
     if (params.filters && params.filters.length) qs.append('filters', JSON.stringify(params.filters));
-    const token = localStorage.getItem('token') || '';
-    if (token) qs.append('token', token);
     return `${API_URL}${BASE}/tables/${encodeURIComponent(tableName)}/export${
       qs.toString() ? `?${qs.toString()}` : ''
     }`;
+  },
+
+  exportRowsCsvToFile: async (
+    tableName: string,
+    params: { sortColumn?: string; sortDir?: 'asc' | 'desc'; search?: string; filters?: TableFilter[] } = {},
+  ): Promise<void> => {
+    const qs = new URLSearchParams();
+    if (params.sortColumn) qs.append('sortColumn', params.sortColumn);
+    if (params.sortDir) qs.append('sortDir', params.sortDir);
+    if (params.search) qs.append('search', params.search);
+    if (params.filters && params.filters.length) qs.append('filters', JSON.stringify(params.filters));
+    const q = qs.toString();
+    const path = `${BASE}/tables/${encodeURIComponent(tableName)}/export${q ? `?${q}` : ''}`;
+    const fallback = `${String(tableName).replace(/[^\w.-]+/g, '_') || 'export'}.csv`;
+    const { blob, filename } = await fetchBlobWithFilenameGet(path, fallback);
+    triggerBlobDownload(blob, filename);
   },
 
   createRow: (tableName: string, payload: Record<string, unknown>) =>
@@ -400,6 +415,34 @@ export const dataManagementService = {
       `${BASE}/legacy-import/runs/${encodeURIComponent(String(id))}/cancel`,
       { method: 'POST' }
     ),
+
+  // ---------- D2S KPI blob ingest ----------
+  getD2sKpiIngestStatus: () =>
+    request<{
+      enabled: boolean;
+      configured: boolean;
+      latestBlob: { path: string; lastModified: string; size: number } | null;
+      lastSuccess: {
+        id: number;
+        blob_path: string;
+        blob_last_modified: string;
+        rows_inserted: number;
+        finished_at: string;
+      } | null;
+    }>(`${BASE}/d2s-kpi/status`),
+
+  ingestD2sKpiBlob: (options?: { force?: boolean }) =>
+    request<{
+      skipped: boolean;
+      blobPath: string;
+      blobLastModified: string;
+      rowsInserted: number;
+      durationMs: number;
+      sheetName?: string;
+    }>(`${BASE}/d2s-kpi/ingest`, {
+      method: 'POST',
+      body: JSON.stringify(options ?? {}),
+    }),
 };
 
 export default dataManagementService;

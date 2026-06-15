@@ -2,6 +2,8 @@
  * Shared SQL fragments and view filters for paginated field-fix list APIs.
  */
 
+import { normalizeCampaignTypeForDb } from '../utils/campaignType.js';
+
 /** Mirrors frontend `isReleasedTabFieldFix` using rollup columns from `_releaseRollupColumnsSql`. */
 export const RELEASED_TAB_SQL = `(
   ff.status = 'released'
@@ -82,18 +84,31 @@ export function buildViewFilter(view, portalRole = 'creator') {
     case 'returned':
       return { sql: `ff.status = ANY($IDX::text[])`, params: [['returned_to_creator', 'returned']] };
     case 'approvals':
+      if (portalRole === 'ro') {
+        return {
+          sql: `EXISTS (
+            SELECT 1 FROM field_fix_region_releases frr
+            WHERE frr.field_fix_id = ff.id
+              AND frr.region_id = ANY($IDX2::uuid[])
+              AND frr.released_to_rc_at IS NOT NULL
+              AND frr.released_to_gd_at IS NULL
+          )`,
+          params: [],
+          needsRcRegionIds: true,
+        };
+      }
       return { sql: `ff.status = ANY($IDX::text[])`, params: [approvalStatusesForPortalRole(portalRole)] };
     case 'released':
       return { sql: RELEASED_TAB_SQL, params: [] };
     case 'ro-released':
       return {
-        sql: `ff.status = ANY($IDX::text[]) AND EXISTS (
+        sql: `EXISTS (
           SELECT 1 FROM field_fix_region_releases frr
           WHERE frr.field_fix_id = ff.id
             AND frr.region_id = ANY($IDX2::uuid[])
-            AND frr.released_to_rc_at IS NOT NULL
+            AND frr.released_to_gd_at IS NOT NULL
         )`,
-        params: [['pending_gd', 'released']],
+        params: [],
         needsRcRegionIds: true,
       };
     case 'gd-released':
@@ -121,7 +136,9 @@ const completionPctExpr = `CASE WHEN COALESCE(ff.total_vins, 0) = 0 THEN 0 ELSE 
  *   progressBucket?: string | null,
  *   status?: string | null,
  *   cftNumber?: string | null,
+ *   wscCode?: string | null,
  *   regionId?: string | null,
+ *   regionIds?: string[] | null,
  *   vehicleModelId?: string | null,
  *   countryNames?: string[] | null,
  *   year?: string | null,
@@ -133,7 +150,8 @@ const completionPctExpr = `CASE WHEN COALESCE(ff.total_vins, 0) = 0 THEN 0 ELSE 
 export function buildDashboardFilters(filters = {}) {
   const clauses = [];
 
-  const campaignType = filters.campaignType != null ? String(filters.campaignType).trim() : '';
+  const campaignTypeRaw = filters.campaignType != null ? String(filters.campaignType).trim() : '';
+  const campaignType = campaignTypeRaw ? normalizeCampaignTypeForDb(campaignTypeRaw) : '';
   if (campaignType) {
     clauses.push({ sql: `ff.campaign_type = $IDX`, params: [campaignType] });
   }
@@ -151,9 +169,42 @@ export function buildDashboardFilters(filters = {}) {
     });
   }
 
-  const regionId = filters.regionId != null ? String(filters.regionId).trim() : '';
-  if (regionId) {
-    clauses.push({ sql: `ff.region_id = $IDX::uuid`, params: [regionId] });
+  const wscCode = filters.wscCode != null ? String(filters.wscCode).trim() : '';
+  if (wscCode) {
+    const pat = `%${wscCode.replace(/%/g, '\\%').replace(/_/g, '\\_')}%`;
+    clauses.push({
+      sql: `(
+        COALESCE(ff.wsc_code, '') ILIKE $IDX
+        OR EXISTS (
+          SELECT 1 FROM field_fix_vins fv
+          WHERE fv.field_fix_id = ff.id
+            AND COALESCE(fv.resolved_wsc_code, '') ILIKE $IDX
+        )
+      )`,
+      params: [pat],
+    });
+  }
+
+  let regionIds = Array.isArray(filters.regionIds)
+    ? filters.regionIds.map((id) => String(id || '').trim()).filter(Boolean)
+    : [];
+  if (regionIds.length === 0 && filters.regionId != null && String(filters.regionId).trim() !== '') {
+    regionIds = [String(filters.regionId).trim()];
+  }
+  if (regionIds.length > 0) {
+    clauses.push({
+      sql: `(
+        ff.region_id = ANY($IDX::uuid[])
+        OR EXISTS (
+          SELECT 1 FROM field_fix_vins fv
+          LEFT JOIN vins vm_vin ON UPPER(TRIM(vm_vin.vin)) = UPPER(TRIM(fv.vin))
+          LEFT JOIN countries c_vin ON c_vin.id = COALESCE(fv.country_id, vm_vin.country_id)
+          WHERE fv.field_fix_id = ff.id
+            AND COALESCE(fv.vin_region_id, c_vin.region_id) = ANY($IDX::uuid[])
+        )
+      )`,
+      params: [regionIds],
+    });
   }
 
   const vehicleModelId = filters.vehicleModelId != null ? String(filters.vehicleModelId).trim() : '';
@@ -166,9 +217,21 @@ export function buildDashboardFilters(filters = {}) {
     : [];
   if (countryNames.length > 0) {
     clauses.push({
-      sql: `EXISTS (
-        SELECT 1 FROM countries c
-        WHERE c.id = ff.country_id AND LOWER(c.name) = ANY($IDX::text[])
+      sql: `(
+        EXISTS (
+          SELECT 1 FROM countries c
+          WHERE c.id = ff.country_id AND LOWER(c.name) = ANY($IDX::text[])
+        )
+        OR EXISTS (
+          SELECT 1 FROM field_fix_vins fv
+          LEFT JOIN vins vm_vin ON UPPER(TRIM(vm_vin.vin)) = UPPER(TRIM(fv.vin))
+          LEFT JOIN countries c_vin ON c_vin.id = COALESCE(fv.country_id, vm_vin.country_id)
+          WHERE fv.field_fix_id = ff.id
+            AND (
+              LOWER(c_vin.name) = ANY($IDX::text[])
+              OR LOWER(TRIM(COALESCE(fv.country_name_raw, ''))) = ANY($IDX::text[])
+            )
+        )
       )`,
       params: [countryNames],
     });
@@ -194,13 +257,13 @@ export function buildDashboardFilters(filters = {}) {
 
   const min = filters.completionMin;
   const max = filters.completionMax;
-  if (Number.isFinite(Number(min))) {
+  if (min != null && min !== '' && Number.isFinite(Number(min))) {
     clauses.push({
       sql: `${completionPctExpr} >= $IDX`,
       params: [Number(min)],
     });
   }
-  if (Number.isFinite(Number(max))) {
+  if (max != null && max !== '' && Number.isFinite(Number(max))) {
     clauses.push({
       sql: `${completionPctExpr} <= $IDX`,
       params: [Number(max)],
@@ -288,7 +351,11 @@ export function mergeListFilters(filters, opts = {}) {
       params.push(opts.rcRegionIds);
       idx += 1;
     } else if (f.needsRcRegionIds) {
-      sql = sql.replace(/\s+AND EXISTS \(\s*SELECT 1 FROM field_fix_region_releases[\s\S]*?\)\s*$/, '');
+      if (/^\s*EXISTS\s*\(/i.test(sql.trim())) {
+        sql = 'FALSE';
+      } else {
+        sql = sql.replace(/\s+AND EXISTS \(\s*SELECT 1 FROM field_fix_region_releases[\s\S]*?\)\s*$/, '');
+      }
     }
     clauses.push(`(${sql})`);
   }
@@ -303,22 +370,32 @@ export function buildTabCountsSelectSql(portalRole, { isRc = false, isGd = false
   const appr = approvalStatusesForPortalRole(portalRole);
   const apprLit = appr.map((s) => `'${s.replace(/'/g, "''")}'`).join(', ');
 
-  const roReleasedExtra = isRc
-    ? ` AND EXISTS (
+  const roApprovalsFilter = isRc
+    ? `EXISTS (
         SELECT 1 FROM field_fix_region_releases frr
         WHERE frr.field_fix_id = ff.id
           AND frr.region_id = ANY($RC_REGION_IDS::uuid[])
           AND frr.released_to_rc_at IS NOT NULL
+          AND frr.released_to_gd_at IS NULL
       )`
-    : '';
+    : `ff.status IN (${apprLit})`;
+
+  const roReleasedFilter = isRc
+    ? `EXISTS (
+        SELECT 1 FROM field_fix_region_releases frr
+        WHERE frr.field_fix_id = ff.id
+          AND frr.region_id = ANY($RC_REGION_IDS::uuid[])
+          AND frr.released_to_gd_at IS NOT NULL
+      )`
+    : `ff.status IN ('pending_gd', 'released')`;
 
   return `
     COUNT(DISTINCT ff.id)::int AS all,
     COUNT(DISTINCT ff.id) FILTER (WHERE ff.status = 'draft')::int AS drafts,
     COUNT(DISTINCT ff.id) FILTER (WHERE ff.status IN ('returned_to_creator', 'returned'))::int AS returned,
-    COUNT(DISTINCT ff.id) FILTER (WHERE ff.status IN (${apprLit}))::int AS approvals,
+    COUNT(DISTINCT ff.id) FILTER (WHERE ${roApprovalsFilter})::int AS approvals,
     COUNT(DISTINCT ff.id) FILTER (WHERE ${RELEASED_TAB_SQL})::int AS released,
-    COUNT(DISTINCT ff.id) FILTER (WHERE ff.status IN ('pending_gd', 'released')${roReleasedExtra})::int AS ro_released,
+    COUNT(DISTINCT ff.id) FILTER (WHERE ${roReleasedFilter})::int AS ro_released,
     COUNT(DISTINCT ff.id) FILTER (WHERE ff.status IN ('pending_gd', 'released'))::int AS gd_released,
     COUNT(DISTINCT ff.id) FILTER (WHERE ff.status = 'hold')::int AS hold,
     COUNT(DISTINCT ff.id) FILTER (WHERE ff.status = 'archived')::int AS archived,

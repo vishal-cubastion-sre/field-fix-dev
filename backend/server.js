@@ -1,7 +1,6 @@
 import './crypto-polyfill.js';
 import './load-env.js';
 import express from 'express';
-import http from 'http';
 import cors from 'cors';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -21,6 +20,10 @@ import falconMockRouter from './routes/falconMock.js';
 import searchRouter from './routes/search.js';
 import ascentRouter from './routes/ascent.js';
 import dataManagementRouter from './routes/dataManagement.js';
+import templatesRouter from './routes/templates.js';
+import signaturesRouter from './routes/signatures.js';
+import notificationRecipientsRouter from './routes/notificationRecipients.js';
+import wscBucketsRouter from './routes/wscBuckets.js';
 // User Management Module Routes
 import authRoutes from './modules/user-management/routes/authRoutes.js';
 import userManagementRoutes from './modules/user-management/routes/userRoutes.js';
@@ -37,8 +40,11 @@ import { errorHandler } from './middleware/errorHandler.js';
 import { requestLogger } from './middleware/requestLogger.js';
 import { createLogger } from './utils/logger.js';
 import { PORT } from './config/app.js';
+import { createAppServer, isTlsTerminatedAtProxy } from './config/createAppServer.js';
 import seedMasterData from './seeders/user-management/index.js';
 import { importData as importD2SData } from './scripts/import_d2s_data.js';
+import { ingestLatestKpiBlob, isD2sBlobIngestEnabled } from './services/d2s/D2sKpiBlobIngestService.js';
+import { startD2sKpiIngestScheduler } from './services/d2s/d2sKpiIngestScheduler.js';
 
 const log = createLogger('server');
 
@@ -46,6 +52,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
+app.disable('x-powered-by');
 
 app.set('trust proxy', 1);
 
@@ -81,6 +88,11 @@ app.use('/api/campaign-notifications', authenticate, campaignNotificationsRouter
 app.use('/api/search', authenticate, rbac, searchRouter);
 app.use('/api/ascent', ascentRouter);
 app.use('/api/data-management', authenticate, rbac, dataManagementRouter);
+// Document generation rebuild — templates, signatures, recipients, WSC buckets
+app.use('/api/templates', authenticate, templatesRouter);
+app.use('/api', authenticate, signaturesRouter);
+app.use('/api/notification-recipients', authenticate, notificationRecipientsRouter);
+app.use('/api/wsc-buckets', authenticate, wscBucketsRouter);
 
 app.get('/api/health', async (req, res) => {
   try {
@@ -134,6 +146,18 @@ async function startServer() {
       log.warn('D2S data ingestion failed; continuing startup', { err });
     }
 
+    if (isD2sBlobIngestEnabled() && process.env.D2S_BLOB_INGEST_ON_STARTUP !== 'false') {
+      log.info('Starting D2S KPI blob ingest (startup)');
+      try {
+        const kpiResult = await ingestLatestKpiBlob();
+        log.info('D2S KPI blob ingest complete', kpiResult);
+      } catch (err) {
+        log.warn('D2S KPI blob ingest failed; continuing startup', { err });
+      }
+    }
+
+    startD2sKpiIngestScheduler();
+
     const tablesResult = await pool.query(`
       SELECT table_name
       FROM information_schema.tables
@@ -162,23 +186,26 @@ async function startServer() {
     process.exit(1);
   }
 
-  const httpServer = http.createServer(app);
+  const { server: httpServer, protocol } = await createAppServer(app);
   await attachNotificationSocket(httpServer);
 
   httpServer.on('error', (err) => {
     if (err?.code === 'EADDRINUSE') {
       log.error('Port already in use', { port: PORT, err });
     } else {
-      log.error('HTTP server error', { err });
+      log.error('API server error', { err });
     }
     process.exit(1);
   });
 
   httpServer.listen(PORT, () => {
+    const scheme = protocol === 'https' ? 'https' : 'http';
     log.info('API server listening', {
       port: PORT,
-      apiUrl: `http://localhost:${PORT}/api`,
-      healthUrl: `http://localhost:${PORT}/api/health`,
+      protocol,
+      tlsTerminatedAtProxy: protocol === 'http' ? isTlsTerminatedAtProxy() : false,
+      apiUrl: `${scheme}://localhost:${PORT}/api`,
+      healthUrl: `${scheme}://localhost:${PORT}/api/health`,
       socketPath: '/socket.io',
     });
   });

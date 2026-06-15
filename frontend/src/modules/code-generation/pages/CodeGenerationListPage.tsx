@@ -11,6 +11,7 @@ import { Calendar } from "../../../app/components/ui/calendar";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../../app/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../../app/components/ui/table";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../../../app/components/ui/dialog";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "../../../app/components/ui/sheet";
 import {
     Loader2, CheckCircle2, Check, X, Plus, ChevronDown, ChevronRight,
     Eye, Sparkles, Layers, Info, ChevronLeft, Edit,
@@ -34,6 +35,7 @@ import { WscMarketBucketPopover } from "../components/WscMarketBucketPopover";
 import { SegmentRegionReadonlyCards } from "../components/SegmentRegionReadonlyCards";
 import DropdownSelect, { MAPPING_DROPDOWN_BUTTON_TRIGGER_CLASS } from "../../../components/common/DropdownSelect";
 import { validateKitPartForSave } from "../utils/kitPartValidation";
+import { navigateToCftEditor } from "../utils/cftEditorNavigation";
 import { getKitPartDisplayDescription } from "../utils/kitPartDisplay";
 import { useTranslation } from "react-i18next";
 
@@ -165,6 +167,10 @@ export function CodeGenerationListPage() {
     const listPageSize = 10;
     const [globalFilterOpen, setGlobalFilterOpen] = useState(false);
     const [filterModelSearch, setFilterModelSearch] = useState("");
+    const [viewCountriesFor, setViewCountriesFor] = useState<{
+        cft: string;
+        names: string[];
+    } | null>(null);
 
     useEffect(() => {
         const fetchData = async () => {
@@ -468,12 +474,7 @@ export function CodeGenerationListPage() {
     };
 
     const handleLoadCftRecord = (record: any) => {
-        const cft = record.cft_number || "";
-        navigate({
-            pathname: "/code-generation/create",
-            search: cft ? `?cft=${encodeURIComponent(cft)}` : "",
-            state: { editRecord: record },
-        });
+        navigateToCftEditor(navigate, record?.cft_number);
     };
 
     const handleViewDetail = (record: any) => {
@@ -804,7 +805,7 @@ export function CodeGenerationListPage() {
                                 <TableHead className="!h-auto">
                                     <span>{t("codeGeneration.listThCftNumber")}</span>
                                 </TableHead>
-                                <TableHead className="!h-auto">
+                                <TableHead className="cft-th-wsc !h-auto">
                                     <div className="cft-th-inner">
                                         <span>{t("codeGeneration.listThWscCode")}</span>
                                         {renderColumnFilter("wsc", t("codeGeneration.listThWscCode"), (
@@ -893,7 +894,7 @@ export function CodeGenerationListPage() {
                                         ))}
                                     </div>
                                 </TableHead>
-                                <TableHead className="!h-auto">
+                                <TableHead className="!h-auto cft-th-country">
                                     <div className="cft-th-inner">
                                         <span>{t("codeGeneration.listThCountry")}</span>
                                         {renderColumnFilter("country", t("codeGeneration.listThCountry"), (
@@ -1056,7 +1057,7 @@ export function CodeGenerationListPage() {
                                                 )}
                                             </TableCell>
                                             <TableCell className="!whitespace-normal">{record.cft_number}</TableCell>
-                                            <TableCell className="!whitespace-normal">
+                                            <TableCell className="cft-td-wsc !whitespace-normal">
                                                 <div className="cft-tag-wrap">
                                                     {wscCodesArr.map((w: any, idx: number) => (
                                                         <span key={idx} className={tagWscChipClass}>
@@ -1073,7 +1074,29 @@ export function CodeGenerationListPage() {
                                             <TableCell className="cft-td-center !whitespace-normal">
                                                 <span className={tagWscChipClass}>{record.segment_code || "—"}</span>
                                             </TableCell>
-                                            <TableCell className="!whitespace-normal leading-snug">{countryNames}</TableCell>
+                                            <TableCell className="cft-td-country !whitespace-normal leading-snug">
+                                                {(() => {
+                                                    const names = (countryNames && countryNames !== "—")
+                                                        ? countryNames.split(",").map((s: string) => s.trim()).filter(Boolean)
+                                                        : [];
+                                                    if (names.length === 0) return <span className="text-[#9CA3AF]">—</span>;
+                                                    const preview = names.slice(0, 2).join(", ");
+                                                    const extra = names.length - 2;
+                                                    return (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setViewCountriesFor({ cft: record.cft_number, names })}
+                                                            className="cft-country-link"
+                                                            title={t("codeGeneration.viewAllCountriesAria", { count: names.length, defaultValue: `View all ${names.length} countries` })}
+                                                        >
+                                                            <span className="cft-country-link-text">{preview}</span>
+                                                            {extra > 0 ? (
+                                                                <span className="cft-country-link-more">+{extra} {t("codeGeneration.moreCountriesShort", { defaultValue: "more" })}</span>
+                                                            ) : null}
+                                                        </button>
+                                                    );
+                                                })()}
+                                            </TableCell>
                                             <TableCell className="!whitespace-normal">{modelName}</TableCell>
                                             <TableCell className="cft-td-center">
                                                 <div className="cft-action-group">
@@ -1639,6 +1662,51 @@ export function CodeGenerationListPage() {
                 cftNumber={selectedCftForD2s}
                 onSyncComplete={handleD2sSyncComplete}
             />
+
+            {viewCountriesFor ? (
+                <Sheet
+                    open={viewCountriesFor != null}
+                    onOpenChange={(open) => {
+                        if (!open) setViewCountriesFor(null);
+                    }}
+                >
+                    <SheetContent side="right" className="w-[92vw] border-l border-[#E5E7EB] p-0 sm:max-w-[480px]">
+                        <SheetHeader className="border-b border-[#EAECF0] px-5 py-4 pr-12">
+                            <SheetTitle className="text-[16px] font-semibold text-[#111827]">
+                                {t("codeGeneration.viewAllCountriesTitle", { defaultValue: "Country Coverage" })}
+                            </SheetTitle>
+                            <SheetDescription className="mt-1 inline-flex w-fit rounded-md bg-[#F2F4F7] px-2 py-1 text-[11px] font-medium text-[#475467]">
+                                {viewCountriesFor.cft}
+                            </SheetDescription>
+                        </SheetHeader>
+                        <div className="flex h-[calc(100vh-88px)] flex-col">
+                            <div className="flex items-center justify-between border-b border-[#F1F1F1] bg-[#FAFAFA] px-5 py-3">
+                                <span className="text-[12px] font-medium uppercase tracking-wide text-[#667085]">
+                                    {t("codeGeneration.viewAllCountriesCount", {
+                                        count: viewCountriesFor.names.length,
+                                        defaultValue: "{{count}} countries",
+                                    })}
+                                </span>
+                            </div>
+                            <div className="flex-1 overflow-y-auto px-5 py-4">
+                                <ul className="flex flex-col gap-1.5">
+                                    {viewCountriesFor.names.map((name, idx) => (
+                                        <li
+                                            key={`${name}-${idx}`}
+                                            className="flex items-center gap-3 rounded-md border border-[#EAECF0] bg-white px-3 py-2 text-[13px] text-[#344054]"
+                                        >
+                                            <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#F2F4F7] text-[10px] font-semibold text-[#475467]">
+                                                {idx + 1}
+                                            </span>
+                                            <span className="truncate">{name}</span>
+                                        </li>
+                                    ))}
+                                </ul>
+                            </div>
+                        </div>
+                    </SheetContent>
+                </Sheet>
+            ) : null}
 
             {/* Create Kit Part Modal - Figma */}
             <Dialog open={createKitPartModalOpen} onOpenChange={setCreateKitPartModalOpen}>

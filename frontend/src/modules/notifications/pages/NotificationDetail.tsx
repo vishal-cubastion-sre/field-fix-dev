@@ -4,7 +4,8 @@ import { useTranslation } from 'react-i18next';
 import DOMPurify from 'dompurify';
 import { format, parseISO } from 'date-fns';
 import { ArrowLeft, Download } from 'lucide-react';
-import { api, CampaignNotificationDetail, API_URL } from '../../../lib/api';
+import { api, CampaignNotificationDetail } from '../../../lib/api';
+import { parsePositiveIntId } from '../../../utils/parseRouteId';
 import CascadeTimeline from '../components/CascadeTimeline';
 import NotificationContentLocaleViewer from '../components/NotificationContentLocaleViewer';
 import '../styles/Notifications.css';
@@ -54,21 +55,28 @@ const NotificationDetail: React.FC<NotificationDetailProps> = ({
   embedListPath = null,
 }) => {
   const { t } = useTranslation();
-  const { id } = useParams<{ id: string }>();
+  const { id: routeId } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const effectiveNotificationId =
+  const notificationIdNum = parsePositiveIntId(
     campaignNotificationId != null && String(campaignNotificationId).trim() !== ''
-      ? String(campaignNotificationId).trim()
-      : id;
+      ? String(campaignNotificationId)
+      : routeId,
+  );
   const [detail, setDetail] = useState<CampaignNotificationDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
 
   const loadDetail = useCallback(async () => {
-    if (!effectiveNotificationId) return;
+    if (notificationIdNum == null) {
+      setError(t('notifications.detail.notFound'));
+      setDetail(null);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
-      const data = await api.campaignNotifications.getById(parseInt(effectiveNotificationId, 10), {
+      const data = await api.campaignNotifications.getById(notificationIdNum, {
         gdCountry: gdCountry || undefined,
       });
       setDetail(data);
@@ -78,20 +86,33 @@ const NotificationDetail: React.FC<NotificationDetailProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [effectiveNotificationId, gdCountry, t]);
+  }, [notificationIdNum, gdCountry, t]);
 
   useEffect(() => {
     loadDetail();
   }, [loadDetail]);
 
-  const getDocumentUrl = (docId: number) => {
-    const token = localStorage.getItem('token');
-    return `${API_URL}/api/campaign-notifications/${effectiveNotificationId}/documents/${docId}/download?token=${token}`;
+  const handleDownloadDocument = async (docId: number, fileName: string) => {
+    if (notificationIdNum == null || !Number.isFinite(docId)) return;
+    try {
+      setDownloadError(null);
+      await api.campaignNotifications.downloadDocumentToFile(notificationIdNum, docId, fileName);
+    } catch (e: unknown) {
+      setDownloadError(e instanceof Error ? e.message : t('notifications.detail.loadFailed'));
+    }
   };
 
-  const getVinListDownloadUrl = () => {
-    const token = localStorage.getItem('token');
-    return `${API_URL}/api/campaign-notifications/${effectiveNotificationId}/vin-list/download?token=${token}`;
+  const handleDownloadVinList = async () => {
+    if (notificationIdNum == null) return;
+    try {
+      setDownloadError(null);
+      await api.campaignNotifications.downloadVinListToFile(
+        notificationIdNum,
+        detail?.vin_list_file_name || undefined,
+      );
+    } catch (e: unknown) {
+      setDownloadError(e instanceof Error ? e.message : t('notifications.detail.loadFailed'));
+    }
   };
 
   const backToList = () => navigate('/notifications');
@@ -132,6 +153,11 @@ const NotificationDetail: React.FC<NotificationDetailProps> = ({
   return (
     <div className={NOTIFICATION_DETAIL_OUTER_CLASS}>
       <div className={NOTIFICATION_DETAIL_SHELL_CLASS}>
+        {downloadError && (
+          <p className="notification-detail-error mb-3" role="alert">
+            {downloadError}
+          </p>
+        )}
         <header className="notification-detail-header">
           <div className="notification-detail-header-main">
             <button
@@ -241,7 +267,7 @@ const NotificationDetail: React.FC<NotificationDetailProps> = ({
               </section>
             )}
 
-            {hasDocuments && (
+            {hasDocuments && notificationIdNum != null && (
               <section className="notification-detail-panel">
                 <h2 className="notification-detail-section-title">
                   {t('notifications.detail.documentsTitle', { count: detail.documents!.length })}
@@ -253,16 +279,14 @@ const NotificationDetail: React.FC<NotificationDetailProps> = ({
                         {doc.file_name}
                       </span>
                       <div className="notification-detail-doc-actions">
-                        <a
-                          href={getDocumentUrl(doc.document_id)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          download
+                        <button
+                          type="button"
                           className="notification-detail-doc-icon-btn"
+                          onClick={() => void handleDownloadDocument(doc.document_id, doc.file_name)}
                           aria-label={t('notifications.common.download')}
                         >
                           <Download size={18} aria-hidden />
-                        </a>
+                        </button>
                       </div>
                     </li>
                   ))}
@@ -281,18 +305,16 @@ const NotificationDetail: React.FC<NotificationDetailProps> = ({
                   count: detail.vins?.length ?? detail.vin_count ?? 0,
                 })}
               </h2>
-              {detail.vin_list_file_path && (
+              {detail.vin_list_file_path && notificationIdNum != null && (
                 <div className="notification-detail-doc-actions">
-                  <a
-                    href={getVinListDownloadUrl()}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    download={detail.vin_list_file_name || undefined}
+                  <button
+                    type="button"
                     className="notification-detail-doc-icon-btn"
+                    onClick={() => void handleDownloadVinList()}
                     aria-label={t('notifications.detail.downloadVinListFile')}
                   >
                     <Download size={18} aria-hidden />
-                  </a>
+                  </button>
                   <span className="notification-detail-vin-file-name" title={detail.vin_list_file_name || undefined}>
                     {detail.vin_list_file_name || t('notifications.detail.vinListExcel')}
                   </span>

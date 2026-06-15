@@ -38,6 +38,11 @@ interface MilestoneSpec {
   completedActions: Array<ApprovalHistoryEntry["action"]>;
 }
 
+export interface ScopedRoRelease {
+  releasedToGdAt: string | null;
+  releasedToGdBy?: string | null;
+}
+
 /**
  * Display order is FA Staff -> PST L4 -> QM L4 -> QM L3 -> CS-HQ release -> CS Approver -> RO release -> Released.
  *
@@ -134,13 +139,22 @@ function resolveCsApproverMilestone(
  * plus the precise acted_at / acted_by from the latest matching history row.
  */
 export function buildPipelineMilestones(
-  fieldFix: Pick<FieldFix, "status" | "csApproverSignedOff">,
+  fieldFix: Pick<FieldFix, "status" | "csApproverSignedOff" | "id">,
   history: ApprovalHistoryEntry[],
-  opts: { includeCsApprover?: boolean } = {},
+  opts: {
+    includeCsApprover?: boolean;
+    scopedStatus?: string | null;
+    scopedRoRelease?: ScopedRoRelease | null;
+  } = {},
 ): PipelineMilestone[] {
   const includeCsApprover = opts.includeCsApprover !== false;
-  const status = fieldFix.status;
-  const list = Array.isArray(history) ? history : [];
+  const scopedRoRelease = opts.scopedRoRelease ?? null;
+  const status = opts.scopedStatus ?? fieldFix.status;
+  const rawList = Array.isArray(history) ? history : [];
+  const list =
+    fieldFix.id != null
+      ? rawList.filter((row) => row.field_fix_id === fieldFix.id)
+      : rawList;
 
   const isReleased = status === "released";
   const isReturned = status === "returned" || status === "returned_to_creator";
@@ -151,14 +165,30 @@ export function buildPipelineMilestones(
   return MILESTONE_SPECS.filter(
     (spec) => includeCsApprover || spec.key !== "cs_approver",
   ).map((spec) => {
-    const latestCompleted = findLatestRow(list, spec.step, spec.completedActions);
+    const latestCompleted =
+      spec.key === "ro" && scopedRoRelease
+        ? null
+        : findLatestRow(list, spec.step, spec.completedActions);
     const latestReturned = findLatestReturnedRow(list, spec.step);
 
     let state: PipelineMilestoneState = "pending";
     let actedAt: string | null = null;
     let actedBy: string | null = null;
 
-    if (isReleased) {
+    if (spec.key === "ro" && scopedRoRelease) {
+      if (scopedRoRelease.releasedToGdAt) {
+        state = "completed";
+        actedAt = scopedRoRelease.releasedToGdAt;
+        actedBy = scopedRoRelease.releasedToGdBy?.trim() || null;
+      } else if (pendingKey === "ro") {
+        state = "in_progress";
+      } else if (
+        pendingDisplayIndex !== -1 &&
+        KEY_DISPLAY_ORDER.indexOf(spec.key) < pendingDisplayIndex
+      ) {
+        state = "completed";
+      }
+    } else if (isReleased) {
       // Every milestone is implicitly complete when the field fix is fully released.
       state = "completed";
       actedAt = latestCompleted?.acted_at ?? null;

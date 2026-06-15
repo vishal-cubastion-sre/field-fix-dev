@@ -191,9 +191,114 @@ export class FieldFixModel {
       ) vin_regions ON TRUE`;
   }
 
-  static _listFromJoinSql() {
+  /**
+   * RO/GD portal list: aggregate VIN counts and location/WSC labels for the active scope only.
+   * @param {'ro' | 'gd'} scopedMode
+   */
+  static _scopedVinLateralSql(scopedMode) {
+    const scopePredicate =
+      scopedMode === 'ro'
+        ? `COALESCE(fv.vin_region_id, c_vin.region_id) = ANY($RC_REGION_IDS::uuid[])`
+        : `(
+            LOWER(TRIM(COALESCE(c_vin.name, ''))) = ANY($GD_LABELS::text[])
+            OR LOWER(TRIM(COALESCE(c_vin.code, ''))) = ANY($GD_LABELS::text[])
+            OR LOWER(TRIM(COALESCE(fv.country_name_raw, ''))) = ANY($GD_LABELS::text[])
+            OR LOWER(TRIM(COALESCE(fv.country_code_raw, ''))) = ANY($GD_LABELS::text[])
+          )
+          AND (
+            ff.gd_release_countries IS NULL
+            OR cardinality(ff.gd_release_countries) = 0
+            OR LOWER(TRIM(COALESCE(c_vin.name, ''))) IN (
+              SELECT LOWER(TRIM(g)) FROM unnest(ff.gd_release_countries) AS g
+            )
+            OR LOWER(TRIM(COALESCE(c_vin.code, ''))) IN (
+              SELECT LOWER(TRIM(g)) FROM unnest(ff.gd_release_countries) AS g
+            )
+            OR LOWER(TRIM(COALESCE(fv.country_name_raw, ''))) IN (
+              SELECT LOWER(TRIM(g)) FROM unnest(ff.gd_release_countries) AS g
+            )
+            OR LOWER(TRIM(COALESCE(fv.country_code_raw, ''))) IN (
+              SELECT LOWER(TRIM(g)) FROM unnest(ff.gd_release_countries) AS g
+            )
+          )`;
+
     return `
-      FROM field_fixes ff
+      LEFT JOIN LATERAL (
+        WITH scoped AS (
+          SELECT
+            fv.status,
+            fv.resolved_wsc_code,
+            TRIM(COALESCE(c_vin.name, NULLIF(TRIM(fv.country_name_raw), ''))) AS country_name,
+            TRIM(reg_eff.name) AS region_name
+          FROM field_fix_vins fv
+          LEFT JOIN vins vm_vin ON UPPER(TRIM(vm_vin.vin)) = UPPER(TRIM(fv.vin))
+          LEFT JOIN countries c_vin ON c_vin.id = COALESCE(fv.country_id, vm_vin.country_id)
+          LEFT JOIN regions reg_eff ON reg_eff.id = COALESCE(fv.vin_region_id, c_vin.region_id)
+          WHERE fv.field_fix_id = ff.id
+            AND ${scopePredicate}
+        )
+        SELECT
+          (SELECT COUNT(*)::int FROM scoped) AS scoped_total_vins,
+          (SELECT COUNT(*)::int FROM scoped WHERE status = 'completed') AS scoped_completed_vins,
+          (
+            SELECT STRING_AGG(country_name, ', ' ORDER BY country_name)
+            FROM (
+              SELECT DISTINCT scoped.country_name AS country_name
+              FROM scoped
+              WHERE scoped.country_name IS NOT NULL AND scoped.country_name <> ''
+            ) scoped_countries
+          ) AS scoped_country_name,
+          (
+            SELECT STRING_AGG(region_name, ', ' ORDER BY region_name)
+            FROM (
+              SELECT DISTINCT scoped.region_name AS region_name
+              FROM scoped
+              WHERE scoped.region_name IS NOT NULL AND scoped.region_name <> ''
+            ) scoped_regions
+          ) AS scoped_region_name,
+          NULLIF(
+            TRIM(
+              (
+                SELECT STRING_AGG(
+                  DISTINCT NULLIF(TRIM(scoped.resolved_wsc_code), ''),
+                  ', ' ORDER BY NULLIF(TRIM(scoped.resolved_wsc_code), '')
+                )
+                FROM scoped
+              )
+            ),
+            ''
+          ) AS scoped_wsc_codes
+      ) scoped_vins ON TRUE`;
+  }
+
+  /** @returns {'ro' | 'gd' | null} */
+  static _resolveScopedMode({ rcRegionIds = null, gdScopeLabels = null } = {}) {
+    if (rcRegionIds?.length) return 'ro';
+    if (gdScopeLabels?.length) return 'gd';
+    return null;
+  }
+
+  /** Minimal FROM for COUNT / tab aggregates — filters only reference `ff` or EXISTS subqueries. */
+  static _listBaseFromSql() {
+    return `FROM field_fixes ff`;
+  }
+
+  /**
+   * @param {{ scopedMode?: 'ro'|'gd'|null, pageDriven?: boolean }} [opts]
+   *   When `pageDriven` is true the query is driven FROM the `page_ids` CTE and
+   *   `field_fixes` is INNER JOINed to it. This is critical for pagination: the
+   *   per-row VIN LATERALs must only run for the page's rows, not every
+   *   `field_fixes` row. (Filtering after the LATERALs computed them for the
+   *   whole table was the cause of ~18s list queries.)
+   */
+  static _listFromJoinSql({ scopedMode = null, pageDriven = false } = {}) {
+    const scopedJoin = scopedMode ? this._scopedVinLateralSql(scopedMode) : '';
+    const baseFrom = pageDriven
+      ? `FROM page_ids p
+      JOIN field_fixes ff ON ff.id = p.id`
+      : `FROM field_fixes ff`;
+    return `
+      ${baseFrom}
       LEFT JOIN regions r ON ff.region_id = r.id
       LEFT JOIN countries c ON ff.country_id = c.id
       LEFT JOIN LATERAL (
@@ -209,13 +314,14 @@ export class FieldFixModel {
         ) scoped_countries
       ) vin_countries ON TRUE
       ${this._vinRegionsLateralSql()}
+      ${scopedJoin}
       LEFT JOIN vehicle_models vm ON ff.vehicle_model_id = vm.id
       LEFT JOIN aggregates a ON ff.aggregate_id = a.id
       LEFT JOIN sub_aggregates sa ON ff.sub_aggregate_id = sa.id
     `;
   }
 
-  static _listSelectColumnsSql({ rcRegionIds = null } = {}) {
+  static _listSelectColumnsSql({ rcRegionIds = null, scopedMode = null } = {}) {
     const rcScopeCol =
       rcRegionIds && rcRegionIds.length > 0
         ? `,
@@ -224,8 +330,22 @@ export class FieldFixModel {
           WHERE frr.field_fix_id = ff.id
             AND frr.region_id = ANY($RC_REGION_IDS::uuid[])
             AND frr.released_to_rc_at IS NOT NULL
-        ) AS rc_region_released_to_scope`
+        ) AS rc_region_released_to_scope,
+        EXISTS (
+          SELECT 1 FROM field_fix_region_releases frr
+          WHERE frr.field_fix_id = ff.id
+            AND frr.region_id = ANY($RC_REGION_IDS::uuid[])
+            AND frr.released_to_gd_at IS NOT NULL
+        ) AS rc_region_released_to_gd`
         : '';
+    const scopedCols = scopedMode
+      ? `,
+        scoped_vins.scoped_total_vins,
+        scoped_vins.scoped_completed_vins,
+        scoped_vins.scoped_country_name,
+        scoped_vins.scoped_region_name,
+        COALESCE(scoped_vins.scoped_wsc_codes, ff.wsc_code) AS scoped_wsc_codes`
+      : '';
     return `
         ff.*,
         COALESCE(vin_regions.region_name, r.name) as region_name,
@@ -236,7 +356,7 @@ export class FieldFixModel {
         vm.category as vehicle_model_category,
         a.name as aggregate_name,
         sa.name as sub_aggregate_name,
-        ${this._releaseRollupColumnsSql()}${rcScopeCol}
+        ${this._releaseRollupColumnsSql()}${rcScopeCol}${scopedCols}
     `;
   }
 
@@ -258,8 +378,36 @@ export class FieldFixModel {
   }
 
   /**
+   * Bind `$GD_LABELS` in list SELECT columns, reusing an existing param when provided.
+   */
+  static _bindGdScopeLabelsInSelect(selectCols, queryParams, { gdScopeLabels, gdScopeLabelsParamIndex = null }) {
+    if (!gdScopeLabels?.length || !selectCols.includes('$GD_LABELS')) {
+      return selectCols;
+    }
+    const idx =
+      gdScopeLabelsParamIndex != null && gdScopeLabelsParamIndex >= 1
+        ? gdScopeLabelsParamIndex
+        : queryParams.length + 1;
+    if (idx > queryParams.length) {
+      queryParams.push(gdScopeLabels);
+    }
+    return selectCols.replace(/\$GD_LABELS/g, `$${idx}`);
+  }
+
+  static _bindListScopeInSelect(
+    selectCols,
+    queryParams,
+    { rcRegionIds, rcRegionIdsParamIndex, gdScopeLabels, gdScopeLabelsParamIndex } = {},
+  ) {
+    let sql = selectCols;
+    sql = this._bindRcRegionIdsInSelect(sql, queryParams, { rcRegionIds, rcRegionIdsParamIndex });
+    sql = this._bindGdScopeLabelsInSelect(sql, queryParams, { gdScopeLabels, gdScopeLabelsParamIndex });
+    return sql;
+  }
+
+  /**
    * Paginated list with shared joins/rollups as findAll().
-   * @param {{ whereSql: string, params: unknown[], limit: number, offset: number, rcRegionIds?: string[] | null, rcRegionIdsParamIndex?: number | null }} opts
+   * @param {{ whereSql: string, params: unknown[], limit: number, offset: number, rcRegionIds?: string[] | null, rcRegionIdsParamIndex?: number | null, gdScopeLabels?: string[] | null, gdScopeLabelsParamIndex?: number | null }} opts
    */
   static async findPaged({
     whereSql,
@@ -268,17 +416,28 @@ export class FieldFixModel {
     offset,
     rcRegionIds = null,
     rcRegionIdsParamIndex = null,
+    gdScopeLabels = null,
+    gdScopeLabelsParamIndex = null,
   }) {
-    const fromSql = this._listFromJoinSql();
-    let selectCols = this._listSelectColumnsSql({ rcRegionIds });
+    const scopedMode = this._resolveScopedMode({ rcRegionIds, gdScopeLabels });
+    // Drive the data query FROM page_ids so the heavy VIN LATERALs only run for
+    // the page's rows (see _listFromJoinSql for why this matters).
+    let fromSql = this._listFromJoinSql({ scopedMode, pageDriven: true });
+    let selectCols = this._listSelectColumnsSql({ rcRegionIds, scopedMode });
     const queryParams = [...params];
-    selectCols = this._bindRcRegionIdsInSelect(selectCols, queryParams, {
+    const scopeBindOpts = {
       rcRegionIds,
       rcRegionIdsParamIndex,
-    });
+      gdScopeLabels,
+      gdScopeLabelsParamIndex,
+    };
+    // Scope placeholders appear in SELECT columns and in the RO/GD scoped VIN LATERAL (fromSql).
+    selectCols = this._bindListScopeInSelect(selectCols, queryParams, scopeBindOpts);
+    fromSql = this._bindListScopeInSelect(fromSql, queryParams, scopeBindOpts);
 
+    const baseFromSql = this._listBaseFromSql();
     const countRes = await query(
-      `SELECT COUNT(DISTINCT ff.id)::int AS total ${fromSql} WHERE ${whereSql}`,
+      `SELECT COUNT(*)::int AS total ${baseFromSql} WHERE ${whereSql}`,
       queryParams
     );
     const total = countRes.rows[0]?.total ?? 0;
@@ -289,22 +448,52 @@ export class FieldFixModel {
 
     const dataRes = await query(
       `
-      WITH page_ids AS (
-        SELECT DISTINCT ff.id, ff.created_at
-        ${fromSql}
+      WITH page_ids AS MATERIALIZED (
+        SELECT ff.id, ff.created_at
+        ${baseFromSql}
         WHERE ${whereSql}
         ORDER BY ff.created_at DESC
         LIMIT $${limitIdx} OFFSET $${offsetIdx}
       )
       SELECT ${selectCols}
       ${fromSql}
-      INNER JOIN page_ids p ON p.id = ff.id
       ORDER BY p.created_at DESC
       `,
       queryParams
     );
 
     return { rows: dataRes.rows, total };
+  }
+
+  /**
+   * Lightweight rows for dashboard widgets (campaign charts, filter dropdowns).
+   * Skips VIN LATERAL joins and release rollups.
+   */
+  static async findWidgetSummary({ whereSql, params }) {
+    const res = await query(
+      `
+      SELECT
+        ff.id,
+        ff.name,
+        ff.campaign_type,
+        ff.status,
+        ff.total_vins,
+        ff.completed_vins,
+        ff.cft_number,
+        ff.ff_qm_code_number,
+        ff.qm_release_date,
+        ff.region_id,
+        ff.country_id,
+        ff.vehicle_model_id,
+        ff.wsc_code,
+        ff.created_at
+      ${this._listBaseFromSql()}
+      WHERE ${whereSql}
+      ORDER BY ff.created_at DESC
+      `,
+      [...params],
+    );
+    return res.rows;
   }
 
   /** Columns required by DashboardBudgetService (no list rollups / LATERAL joins). */
@@ -355,6 +544,24 @@ export class FieldFixModel {
   }
 
   /**
+   * All field fixes matching budget/parts overview scope (no pagination).
+   * @param {{ whereSql: string, params: unknown[] }} opts
+   */
+  static async findBudgetOverviewAll({ whereSql, params }) {
+    const fromSql = `FROM field_fixes ff`;
+    const dataRes = await query(
+      `
+      SELECT ${this._budgetOverviewSelectSql()}
+      ${fromSql}
+      WHERE ${whereSql}
+      ORDER BY ff.created_at DESC
+      `,
+      [...params],
+    );
+    return dataRes.rows;
+  }
+
+  /**
    * Progress bucket counts for dashboard widgets (same visibility/filters as findPaged).
    */
   static async countProgressBuckets({
@@ -363,17 +570,19 @@ export class FieldFixModel {
     rcRegionIds = null,
     rcRegionIdsParamIndex = null,
   }) {
-    const fromSql = this._listFromJoinSql();
+    void rcRegionIds;
+    void rcRegionIdsParamIndex;
+    const fromSql = this._listBaseFromSql();
     const pctExpr = `CASE WHEN COALESCE(ff.total_vins, 0) = 0 THEN 0 ELSE ROUND(100.0 * COALESCE(ff.completed_vins, 0) / NULLIF(ff.total_vins, 0)) END`;
     const queryParams = [...params];
 
     const res = await query(
       `
       SELECT
-        COUNT(DISTINCT ff.id)::int AS total,
-        COUNT(DISTINCT ff.id) FILTER (WHERE ${pctExpr} >= 70)::int AS on_track,
-        COUNT(DISTINCT ff.id) FILTER (WHERE ${pctExpr} >= 30 AND ${pctExpr} < 70)::int AS attention,
-        COUNT(DISTINCT ff.id) FILTER (WHERE ${pctExpr} < 30)::int AS urgent
+        COUNT(*)::int AS total,
+        COUNT(*) FILTER (WHERE ${pctExpr} >= 70)::int AS on_track,
+        COUNT(*) FILTER (WHERE ${pctExpr} >= 30 AND ${pctExpr} < 70)::int AS attention,
+        COUNT(*) FILTER (WHERE ${pctExpr} < 30)::int AS urgent
       ${fromSql}
       WHERE ${whereSql}
       `,
@@ -396,14 +605,21 @@ export class FieldFixModel {
     params,
     rcRegionIds = null,
     rcRegionIdsParamIndex = null,
+    gdScopeLabels = null,
+    gdScopeLabelsParamIndex = null,
   }) {
-    const fromSql = this._listFromJoinSql();
-    let selectCols = this._listSelectColumnsSql({ rcRegionIds });
+    const scopedMode = this._resolveScopedMode({ rcRegionIds, gdScopeLabels });
+    let fromSql = this._listFromJoinSql({ scopedMode });
+    let selectCols = this._listSelectColumnsSql({ rcRegionIds, scopedMode });
     const queryParams = [...params];
-    selectCols = this._bindRcRegionIdsInSelect(selectCols, queryParams, {
+    const scopeBindOpts = {
       rcRegionIds,
       rcRegionIdsParamIndex,
-    });
+      gdScopeLabels,
+      gdScopeLabelsParamIndex,
+    };
+    selectCols = this._bindListScopeInSelect(selectCols, queryParams, scopeBindOpts);
+    fromSql = this._bindListScopeInSelect(fromSql, queryParams, scopeBindOpts);
 
     const dataRes = await query(
       `
@@ -424,7 +640,7 @@ export class FieldFixModel {
     rcRegionIds = null,
     rcRegionIdsParamIndex = null,
   }) {
-    const fromSql = this._listFromJoinSql();
+    const fromSql = this._listBaseFromSql();
     let countsSql = countsSelectSql;
     const queryParams = [...params];
     countsSql = this._bindRcRegionIdsInSelect(countsSql, queryParams, {
@@ -543,8 +759,9 @@ export class FieldFixModel {
         work_description, work_summary, labor_hours, total_vins,
         parts_not_applicable, remarks,
         planned_oem_parts_cost, planned_labour_cost, planned_services_cost, planned_non_oem_cost,
+        planned_jimuhi_cost,
         vehicle_scope_category, treatment_of_parts, vin_validation_state, manufacturer_key
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34)
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35)
       RETURNING *
     `, [
       data.name || null,
@@ -577,6 +794,7 @@ export class FieldFixModel {
       FieldFixModel._clampDecimal(data.planned_labour_cost),
       FieldFixModel._clampDecimal(data.planned_services_cost),
       FieldFixModel._clampDecimal(data.planned_non_oem_cost),
+      data.planned_jimuhi_cost != null ? FieldFixModel._clampDecimal(data.planned_jimuhi_cost) : null,
       data.vehicle_scope_category || null,
       treatment,
       vinValState,
@@ -626,16 +844,17 @@ export class FieldFixModel {
         planned_labour_cost = COALESCE($34, planned_labour_cost),
         planned_services_cost = COALESCE($35, planned_services_cost),
         planned_non_oem_cost = COALESCE($36, planned_non_oem_cost),
-        cs_approver_signed_off = COALESCE($37, cs_approver_signed_off),
-        cs_overrides = COALESCE($38, cs_overrides),
-        vehicle_scope_category = COALESCE($39, vehicle_scope_category),
-        treatment_of_parts = COALESCE($40, treatment_of_parts),
-        vin_validation_state = COALESCE($41::jsonb, vin_validation_state),
-        gd_release_countries = COALESCE($42::text[], gd_release_countries),
-        gd_release_external_emails = COALESCE($43::text[], gd_release_external_emails),
-        manufacturer_key = COALESCE($44, manufacturer_key),
+        planned_jimuhi_cost = COALESCE($37, planned_jimuhi_cost),
+        cs_approver_signed_off = COALESCE($38, cs_approver_signed_off),
+        cs_overrides = COALESCE($39, cs_overrides),
+        vehicle_scope_category = COALESCE($40, vehicle_scope_category),
+        treatment_of_parts = COALESCE($41, treatment_of_parts),
+        vin_validation_state = COALESCE($42::jsonb, vin_validation_state),
+        gd_release_countries = COALESCE($43::text[], gd_release_countries),
+        gd_release_external_emails = COALESCE($44::text[], gd_release_external_emails),
+        manufacturer_key = COALESCE($45, manufacturer_key),
         updated_at = NOW()
-      WHERE id = $45
+      WHERE id = $46
       RETURNING *
     `, [
       data.name || null,
@@ -674,6 +893,7 @@ export class FieldFixModel {
       data.planned_labour_cost != null ? FieldFixModel._clampDecimal(data.planned_labour_cost) : null,
       data.planned_services_cost != null ? FieldFixModel._clampDecimal(data.planned_services_cost) : null,
       data.planned_non_oem_cost != null ? FieldFixModel._clampDecimal(data.planned_non_oem_cost) : null,
+      data.planned_jimuhi_cost != null ? FieldFixModel._clampDecimal(data.planned_jimuhi_cost) : null,
       data.cs_approver_signed_off !== undefined ? !!data.cs_approver_signed_off : null,
       data.cs_overrides !== undefined ? (data.cs_overrides ? JSON.stringify(data.cs_overrides) : null) : null,
       data.vehicle_scope_category !== undefined
@@ -833,23 +1053,15 @@ export class FieldFixModel {
     return (result.rows || []).map((r) => r.country_name).filter(Boolean);
   }
 
-  /** Distinct regions covering this field fix: explicit VIN row region and/or country→region from persisted country. */
+  /** Distinct regions covering this field fix from VIN country master only (countries.region_id). */
   static async getVinAffectedRegionIds(fieldFixId) {
     const result = await query(
       `
-      SELECT DISTINCT s.region_id
-      FROM (
-        SELECT vin_region_id AS region_id
-        FROM field_fix_vins
-        WHERE field_fix_id = $1 AND vin_region_id IS NOT NULL
-        UNION
-        SELECT c.region_id AS region_id
-        FROM field_fix_vins fv
-        LEFT JOIN vins vm ON UPPER(TRIM(vm.vin)) = UPPER(TRIM(fv.vin))
-        LEFT JOIN countries c ON c.id = COALESCE(fv.country_id, vm.country_id)
-        WHERE fv.field_fix_id = $1 AND c.region_id IS NOT NULL
-      ) s
-      WHERE s.region_id IS NOT NULL
+      SELECT DISTINCT c.region_id
+      FROM field_fix_vins fv
+      LEFT JOIN vins vm ON UPPER(TRIM(vm.vin)) = UPPER(TRIM(fv.vin))
+      LEFT JOIN countries c ON c.id = COALESCE(fv.country_id, vm.country_id)
+      WHERE fv.field_fix_id = $1 AND c.region_id IS NOT NULL
       `,
       [fieldFixId]
     );
@@ -1036,17 +1248,40 @@ export class FieldFixModel {
     }
   }
 
+  static coerceRegionReleaseTimestamp(value) {
+    if (value === undefined) return undefined;
+    if (value === null || value === false) return null;
+    if (value === true) return new Date().toISOString();
+    return value;
+  }
+
   static async upsertRegionRelease(fieldFixId, regionId, data, client = null) {
     const queryFn = client ? client.query.bind(client) : query;
-    const { documents_generated_at, released_to_cs_approver_at, released_to_rc_at, cs_approver_approved_at } = data || {};
+    const raw = data || {};
+    const documents_generated_at = FieldFixModel.coerceRegionReleaseTimestamp(raw.documents_generated_at);
+    const released_to_cs_approver_at = FieldFixModel.coerceRegionReleaseTimestamp(raw.released_to_cs_approver_at);
+    const released_to_rc_at = FieldFixModel.coerceRegionReleaseTimestamp(raw.released_to_rc_at);
+    const cs_approver_approved_at = FieldFixModel.coerceRegionReleaseTimestamp(raw.cs_approver_approved_at);
+    const released_to_gd_at = FieldFixModel.coerceRegionReleaseTimestamp(raw.released_to_gd_at);
+    const released_to_gd_by =
+      raw.released_to_gd_by !== undefined
+        ? raw.released_to_gd_by
+        : released_to_gd_at !== undefined && released_to_gd_at !== null
+          ? null
+          : undefined;
     const result = await queryFn(
-      `INSERT INTO field_fix_region_releases (field_fix_id, region_id, documents_generated_at, released_to_cs_approver_at, released_to_rc_at, cs_approver_approved_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, NOW())
+      `INSERT INTO field_fix_region_releases (
+         field_fix_id, region_id, documents_generated_at, released_to_cs_approver_at,
+         released_to_rc_at, cs_approver_approved_at, released_to_gd_at, released_to_gd_by, updated_at
+       )
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW())
        ON CONFLICT (field_fix_id, region_id) DO UPDATE SET
          documents_generated_at = COALESCE(EXCLUDED.documents_generated_at, field_fix_region_releases.documents_generated_at),
          released_to_cs_approver_at = COALESCE(EXCLUDED.released_to_cs_approver_at, field_fix_region_releases.released_to_cs_approver_at),
          released_to_rc_at = COALESCE(EXCLUDED.released_to_rc_at, field_fix_region_releases.released_to_rc_at),
          cs_approver_approved_at = COALESCE(EXCLUDED.cs_approver_approved_at, field_fix_region_releases.cs_approver_approved_at),
+         released_to_gd_at = COALESCE(EXCLUDED.released_to_gd_at, field_fix_region_releases.released_to_gd_at),
+         released_to_gd_by = COALESCE(EXCLUDED.released_to_gd_by, field_fix_region_releases.released_to_gd_by),
          updated_at = NOW()
        RETURNING *`,
       [
@@ -1056,6 +1291,8 @@ export class FieldFixModel {
         released_to_cs_approver_at !== undefined ? released_to_cs_approver_at : null,
         released_to_rc_at !== undefined ? released_to_rc_at : null,
         cs_approver_approved_at !== undefined ? cs_approver_approved_at : null,
+        released_to_gd_at !== undefined ? released_to_gd_at : null,
+        released_to_gd_by !== undefined ? released_to_gd_by : null,
       ]
     );
     return result.rows[0];
@@ -1066,6 +1303,8 @@ export class FieldFixModel {
       `UPDATE field_fix_region_releases
        SET released_to_cs_approver_at = NULL,
            released_to_rc_at = NULL,
+           released_to_gd_at = NULL,
+           released_to_gd_by = NULL,
            updated_at = NOW()
        WHERE field_fix_id = $1`,
       [fieldFixId]
@@ -1159,7 +1398,13 @@ export class FieldFixModel {
           WHERE frr.field_fix_id = ff.id
             AND frr.region_id = ANY($1::uuid[])
             AND frr.released_to_rc_at IS NOT NULL
-        ) AS rc_region_released_to_scope
+        ) AS rc_region_released_to_scope,
+        EXISTS (
+          SELECT 1 FROM field_fix_region_releases frr
+          WHERE frr.field_fix_id = ff.id
+            AND frr.region_id = ANY($1::uuid[])
+            AND frr.released_to_gd_at IS NOT NULL
+        ) AS rc_region_released_to_gd
        FROM field_fixes ff
        LEFT JOIN regions r ON ff.region_id = r.id
        LEFT JOIN vehicle_models vm ON ff.vehicle_model_id = vm.id

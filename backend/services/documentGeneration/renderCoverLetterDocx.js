@@ -270,7 +270,7 @@ function buildDocumentXml(ctx) {
     ctx.cover_letter_effective_line,
     'From the start/end of [Month, year] to the end of [Month, year]',
   );
-  const heading = safe(ctx.cover_letter_heading, 'Notification - Service Campaign');
+  const heading = safe(ctx.cover_letter_heading, 'Service campaign notification');
   const procedures = Array.isArray(ctx.cover_letter_procedures) ? ctx.cover_letter_procedures : [];
   const partsLines = Array.isArray(ctx.parts_lines) ? ctx.parts_lines : [];
   const distributorWarrantyNo = safe(ctx.mftbc_accounting_order, '—');

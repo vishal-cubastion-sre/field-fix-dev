@@ -1,11 +1,19 @@
-import { FileText, Download, CheckCircle, Printer, ChevronLeft, ChevronRight, X } from "lucide-react";
+import { FileText, Download, CheckCircle, Printer, ChevronLeft, ChevronRight, X, Loader2 } from "lucide-react";
 import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from "react";
+import { renderAsync } from "docx-preview";
+import mammoth from "mammoth";
+import DOMPurify from "dompurify";
+import JSZip from "jszip";
+import { renderXlsxPreviewHtml } from "../../../utils/renderXlsxPreviewHtml";
 
 import { StandardVinTable } from "./StandardVinTable";
 import { normalizeToStandardVinRow } from "./standardVinRow";
-import { api } from "../../../lib/api";
+import { api, fetchBlobGet, triggerBlobDownload } from "../../../lib/api";
+import { toast } from "sonner";
+import { parseUuid } from "../../../utils/parseRouteId";
+import { getSafeBlobIframeSrc, toSafeBlobPreviewUrl } from "../../../utils/safePreviewUrl";
 
 interface DocumentPreviewProps {
     type: "cover_letter" | "work_order" | "vin_list" | "uploaded_file";
@@ -22,6 +30,26 @@ interface DocumentPreviewProps {
     /** When the file lives in blob storage (after save), fetch preview with auth. */
     serverDocumentType?: "qm_document" | "region_document";
     serverFileName?: string;
+    /**
+     * When true (default), load the persisted generated artifact from the API
+     * (same source as Download) instead of the HTML mockup.
+     */
+    preferGeneratedPreview?: boolean;
+    /**
+     * When true, fetch a live render from the active template (preview=draft) instead
+     * of the last saved blob. Use in CS "Preview & confirm" before documents are saved.
+     */
+    previewDraft?: boolean;
+    /** CS regional documents must never fall back to the QM HTML mockup. */
+    documentFlow?: "QM" | "CS";
+    /** RO portal scope for CS regional preview/download (backend enforces RC release). */
+    roRegionId?: string | null;
+    portalRole?: "ro" | "gd" | null;
+    /** When set, preview/download the exact persisted row (RO shared document). */
+    persistedDocumentId?: string | null;
+    /** CS cover letter document preferences — gate the VIN table / market name in the live draft. */
+    includeVinList?: boolean;
+    includeMarketName?: boolean;
 }
 
 function formatDateDDMMYYYY(d: Date) {
@@ -29,30 +57,6 @@ function formatDateDDMMYYYY(d: Date) {
     const month = String(d.getMonth() + 1).padStart(2, "0");
     const year = d.getFullYear();
     return `${day}/${month}/${year}`;
-}
-
-function formatMonthYear(val: unknown): string {
-    if (val == null || val === "") return "[Month, year]";
-    const d = val instanceof Date ? val : new Date(String(val));
-    if (Number.isNaN(d.getTime())) return String(val);
-    return d.toLocaleDateString("en-GB", { month: "long", year: "numeric" });
-}
-
-const clCell = "border border-black border-solid p-2 align-top text-[11px] leading-snug";
-const clCellCenter = `${clCell} text-center align-middle`;
-const clTh = `${clCell} font-bold bg-white`;
-
-function VerticalLabel({ children }: { children: string }) {
-    return (
-        <div className="flex h-full min-h-[100px] w-full items-center justify-center py-2">
-            <span
-                className="block whitespace-nowrap text-center text-[10px] font-bold leading-none tracking-tight text-black"
-                style={{ writingMode: "vertical-rl", transform: "rotate(180deg)" }}
-            >
-                {children}
-            </span>
-        </div>
-    );
 }
 
 function AttachmentBox({ children }: { children: string }) {
@@ -63,11 +67,98 @@ function AttachmentBox({ children }: { children: string }) {
     );
 }
 
-export function DocumentPreview({ type, data, file, fieldFixId, regionId = null, procedures, vinRows = [], onApprove, onClose, isSequentialFlow = false, serverDocumentType, serverFileName }: DocumentPreviewProps) {
+const GENERATED_DOC_TYPES = ["cover_letter", "work_order", "vin_list"] as const;
+
+const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+
+/** Client reference DOCXs mark draft fields in red; Word often prints them black. */
+const AUTHORING_RED_COLOR_VALS = ["FF0000", "C00000", "C0504D", "E97132", "red"];
+
+async function patchDocxXmlPart(zip: JSZip, partPath: string, patch: (xml: string) => string): Promise<boolean> {
+    const file = zip.file(partPath);
+    if (!file) return false;
+    const xml = await file.async("string");
+    const next = patch(xml);
+    if (next === xml) return false;
+    zip.file(partPath, next);
+    return true;
+}
+
+function stripAuthoringRedFromXml(xml: string): string {
+    let out = xml;
+    for (const red of AUTHORING_RED_COLOR_VALS) {
+        out = out.replace(new RegExp(`(<w:color\\b[^>]*w:val=")${red}(")`, "gi"), "$1000000$2");
+    }
+    return out;
+}
+
+/**
+ * Reference templates keep placeholder/sample text in red for authoring. docx-preview
+ * renders that color literally; downloaded Word output matches production (black body text).
+ */
+async function normalizeAuthoringRedTextForPreview(blob: Blob): Promise<Blob> {
+    try {
+        const zip = await JSZip.loadAsync(await blob.arrayBuffer());
+        let changed = false;
+        for (const part of ["word/document.xml", "word/styles.xml", "word/header1.xml", "word/footer1.xml"]) {
+            const did = await patchDocxXmlPart(zip, part, stripAuthoringRedFromXml);
+            if (did) changed = true;
+        }
+        if (!changed) return blob;
+        return await zip.generateAsync({ type: "blob", mimeType: blob.type || DOCX_MIME });
+    } catch {
+        return blob;
+    }
+}
+
+async function prepareCoverLetterBlobForPreview(blob: Blob): Promise<Blob> {
+    let out = await deFloatPageAnchoredTablesForPreview(blob);
+    out = await normalizeAuthoringRedTextForPreview(out);
+    return out;
+}
+
+/**
+ * The KTB cover-letter template positions the "Necessary Parts" and "Warranty claim
+ * Submission" tables as page-anchored FLOATING tables (`<w:tblpPr w:horzAnchor="page">`).
+ * Word honours the float and flows the following section headings ("5. Warranty claim
+ * Submission", "6. Completion deadline …") above/below the table, so the download looks
+ * correct. docx-preview instead lets those headings wrap alongside the floating table,
+ * making the text collide with it. We de-float ONLY those page-anchored tables in a COPY
+ * of the docx used for the on-screen preview — the downloaded file is never modified, and
+ * the top (margin-anchored) header table is left untouched since it already renders well.
+ */
+async function deFloatPageAnchoredTablesForPreview(blob: Blob): Promise<Blob> {
+    try {
+        const zip = await JSZip.loadAsync(await blob.arrayBuffer());
+        const docFile = zip.file("word/document.xml");
+        if (!docFile) return blob;
+        const xml = await docFile.async("string");
+        const stripped = xml.replace(/<w:tblpPr\b[^>]*\bw:horzAnchor="page"[^>]*\/>/g, "");
+        if (stripped === xml) return blob;
+        zip.file("word/document.xml", stripped);
+        return await zip.generateAsync({ type: "blob", mimeType: blob.type || DOCX_MIME });
+    } catch {
+        return blob;
+    }
+}
+
+export function DocumentPreview({ type, data, file, fieldFixId, regionId = null, procedures, vinRows = [], onApprove, onClose, isSequentialFlow = false, serverDocumentType, serverFileName, preferGeneratedPreview = true, previewDraft = false, documentFlow, roRegionId = null, portalRole = null, persistedDocumentId = null, includeVinList = false, includeMarketName = false }: DocumentPreviewProps) {
+    const isCsRegional = documentFlow === "CS" || (Boolean(regionId) && !persistedDocumentId);
+    /** Live template render (preview=draft). CS regional previews default to draft; QM uses persisted blobs unless previewDraft is set. */
+    const effectivePreviewDraft = previewDraft || isCsRegional;
     const today = formatDateDDMMYYYY(new Date());
     const [vinPage, setVinPage] = useState(1);
     const [isGenerating, setIsGenerating] = useState(false);
     const vinsPerPage = 25;
+
+    const [generatedBlob, setGeneratedBlob] = useState<Blob | null>(null);
+    const [generatedBlobLoading, setGeneratedBlobLoading] = useState(false);
+    /** null = not resolved yet; true = use blob preview; false = fall back to HTML mockup */
+    const [generatedBlobReady, setGeneratedBlobReady] = useState<boolean | null>(null);
+    const [xlsxPreviewHtml, setXlsxPreviewHtml] = useState<string | null>(null);
+    const [coverLetterPreviewHtml, setCoverLetterPreviewHtml] = useState<string | null>(null);
+    const [previewError, setPreviewError] = useState<string | null>(null);
+    const docxPreviewRef = useRef<HTMLDivElement>(null);
 
     const localObjectUrl = useMemo(() => (file ? URL.createObjectURL(file) : null), [file]);
     useEffect(() => {
@@ -76,109 +167,243 @@ export function DocumentPreview({ type, data, file, fieldFixId, regionId = null,
         };
     }, [localObjectUrl]);
 
-    const [serverPreview, setServerPreview] = useState<{ url: string; mime: string } | null>(null);
+    /** MIME only in state — blob object URL lives in a ref (not a React state URL sink). */
+    const [serverPreviewMime, setServerPreviewMime] = useState<string | null>(null);
+    const serverPreviewBlobUrlRef = useRef<string | null>(null);
+
+    const clearServerPreviewBlob = useCallback(() => {
+        if (serverPreviewBlobUrlRef.current) {
+            URL.revokeObjectURL(serverPreviewBlobUrlRef.current);
+            serverPreviewBlobUrlRef.current = null;
+        }
+        setServerPreviewMime(null);
+    }, []);
+
+    const assignServerPreviewBlob = useCallback((blob: Blob, mime: string) => {
+        if (serverPreviewBlobUrlRef.current) {
+            URL.revokeObjectURL(serverPreviewBlobUrlRef.current);
+            serverPreviewBlobUrlRef.current = null;
+        }
+        const objectUrl = URL.createObjectURL(blob);
+        const safeUrl = toSafeBlobPreviewUrl(objectUrl);
+        if (!safeUrl) {
+            URL.revokeObjectURL(objectUrl);
+            return;
+        }
+        serverPreviewBlobUrlRef.current = safeUrl;
+        setServerPreviewMime(mime);
+    }, []);
+
+    const safePdfIframeSrc = useMemo(
+        () => getSafeBlobIframeSrc(localObjectUrl, serverPreviewBlobUrlRef.current),
+        [localObjectUrl, serverPreviewMime],
+    );
 
     useEffect(() => {
         if (file) {
-            setServerPreview((prev) => {
-                if (prev?.url) URL.revokeObjectURL(prev.url);
-                return null;
-            });
+            clearServerPreviewBlob();
             return () => {};
         }
-        if (!fieldFixId || !serverDocumentType) {
-            setServerPreview((prev) => {
-                if (prev?.url) URL.revokeObjectURL(prev.url);
-                return null;
-            });
+        const safeFieldFixId = parseUuid(fieldFixId);
+        if (!safeFieldFixId || !serverDocumentType) {
+            clearServerPreviewBlob();
             return () => {};
         }
 
-        const ac = new AbortController();
-        const baseUrl =
-            (typeof window !== "undefined" && (window as unknown as { _env_?: { VITE_API_URL?: string } })._env_?.VITE_API_URL) ||
-            import.meta.env.VITE_API_URL ||
-            "";
+        let cancelled = false;
 
         (async () => {
             try {
-                const token = typeof localStorage !== "undefined" ? localStorage.getItem("token") : null;
-                const r = await fetch(
-                    `${baseUrl}/api/field-fixes/${fieldFixId}/documents/${serverDocumentType}/download`,
-                    { headers: token ? { Authorization: `Bearer ${token}` } : {}, signal: ac.signal }
+                const blob = await fetchBlobGet(
+                    `/api/field-fixes/${safeFieldFixId}/documents/${serverDocumentType}/download`,
+                    { showGlobalLoader: false },
                 );
-                if (!r.ok) return;
-                const mime = r.headers.get("content-type") || "application/octet-stream";
-                const blob = await r.blob();
-                const url = URL.createObjectURL(blob);
-                if (ac.signal.aborted) {
-                    URL.revokeObjectURL(url);
-                    return;
-                }
-                setServerPreview((prev) => {
-                    if (prev?.url) URL.revokeObjectURL(prev.url);
-                    return { url, mime };
-                });
+                if (cancelled) return;
+                const mime = blob.type || "application/octet-stream";
+                assignServerPreviewBlob(blob, mime);
             } catch {
-                if (!ac.signal.aborted) {
-                    setServerPreview((prev) => {
-                        if (prev?.url) URL.revokeObjectURL(prev.url);
-                        return null;
-                    });
-                }
+                if (!cancelled) clearServerPreviewBlob();
             }
         })();
 
         return () => {
-            ac.abort();
-            setServerPreview((prev) => {
-                if (prev?.url) URL.revokeObjectURL(prev.url);
-                return null;
-            });
+            cancelled = true;
+            clearServerPreviewBlob();
         };
-    }, [file, fieldFixId, serverDocumentType]);
+    }, [file, fieldFixId, serverDocumentType, clearServerPreviewBlob, assignServerPreviewBlob]);
 
-    const handleDownload = () => {
-        if (file) {
-            const url = URL.createObjectURL(file);
-            const a = document.createElement("a");
-            a.href = url;
-            a.download = file.name;
-            a.click();
-            URL.revokeObjectURL(url);
+    /** Load the same persisted file used by Download (not the HTML mockup). */
+    useEffect(() => {
+        if (!preferGeneratedPreview || file || serverDocumentType) {
+            setGeneratedBlob(null);
+            setGeneratedBlobReady(null);
+            setXlsxPreviewHtml(null);
             return;
         }
-        if (fieldFixId && serverDocumentType) {
-            const baseUrl =
-                (typeof window !== "undefined" && (window as unknown as { _env_?: { VITE_API_URL?: string } })._env_?.VITE_API_URL) ||
-                import.meta.env.VITE_API_URL ||
-                "";
-            const token = typeof localStorage !== "undefined" ? localStorage.getItem("token") : null;
+        const safeFieldFixId = parseUuid(fieldFixId);
+        const safeDocId = parseUuid(persistedDocumentId);
+        if (!safeFieldFixId || !GENERATED_DOC_TYPES.includes(type as (typeof GENERATED_DOC_TYPES)[number])) {
+            setGeneratedBlob(null);
+            setGeneratedBlobReady(null);
+            return;
+        }
+
+        let cancelled = false;
+        setGeneratedBlobLoading(true);
+        setGeneratedBlobReady(null);
+        setGeneratedBlob(null);
+        setXlsxPreviewHtml(null);
+        setCoverLetterPreviewHtml(null);
+        setPreviewError(null);
+
+        (async () => {
+            try {
+                const params = new URLSearchParams();
+                if (!safeDocId) {
+                    if (regionId) params.set("region_id", String(regionId));
+                    if (effectivePreviewDraft) params.set("preview", "draft");
+                    if (includeVinList) params.set("include_vin_list", "true");
+                    if (includeMarketName) params.set("include_market_name", "true");
+                }
+                if (roRegionId) params.set("rc_region_id", String(roRegionId));
+                if (portalRole) params.set("portal_role", String(portalRole));
+                const q = params.toString();
+                const path = safeDocId
+                    ? `/api/field-fixes/${safeFieldFixId}/documents/by-id/${safeDocId}/download`
+                    : `/api/field-fixes/${safeFieldFixId}/documents/${type}/download`;
+                const blob = await fetchBlobGet(`${path}${q ? `?${q}` : ""}`, { showGlobalLoader: false });
+                if (cancelled) return;
+                if (blob.size < 128) {
+                    throw new Error("Generated document empty or missing");
+                }
+                setGeneratedBlob(blob);
+                setGeneratedBlobReady(true);
+            } catch (err) {
+                if (!cancelled) {
+                    setGeneratedBlob(null);
+                    setGeneratedBlobReady(false);
+                    setPreviewError(
+                        isCsRegional
+                            ? "Could not load the CS document preview. Restart the backend and try again."
+                            : err instanceof Error ? err.message : "Preview unavailable",
+                    );
+                }
+            } finally {
+                if (!cancelled) setGeneratedBlobLoading(false);
+            }
+        })();
+
+        return () => {
+            cancelled = true;
+        };
+    }, [preferGeneratedPreview, effectivePreviewDraft, isCsRegional, file, serverDocumentType, fieldFixId, type, regionId, roRegionId, portalRole, persistedDocumentId, includeVinList, includeMarketName]);
+
+    useLayoutEffect(() => {
+        if (!generatedBlob || generatedBlobReady !== true) {
+            setXlsxPreviewHtml(null);
+            setCoverLetterPreviewHtml(null);
+            return;
+        }
+        if (type === "cover_letter") {
+            setXlsxPreviewHtml(null);
+            setCoverLetterPreviewHtml(null);
+            setPreviewError(null);
+            const el = docxPreviewRef.current;
+            if (!el) return;
+            el.innerHTML = "";
+
             void (async () => {
-                const r = await fetch(
-                    `${baseUrl}/api/field-fixes/${fieldFixId}/documents/${serverDocumentType}/download`,
-                    { headers: token ? { Authorization: `Bearer ${token}` } : {} }
-                );
-                if (!r.ok) return;
-                const blob = await r.blob();
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement("a");
-                a.href = url;
-                a.download = serverFileName || "document";
-                a.click();
-                URL.revokeObjectURL(url);
+                try {
+                    // docx-preview renders full Word fidelity (fonts, borders, margins,
+                    // page size) — required so the CS letter matches the C00985 reference
+                    // exactly. Mammoth is only a semantic-HTML fallback if this throws.
+                    const previewBlob = await prepareCoverLetterBlobForPreview(generatedBlob);
+                    await renderAsync(previewBlob, el, undefined, {
+                        className: "docx-preview-sandbox",
+                        inWrapper: true,
+                        ignoreWidth: false,
+                        ignoreHeight: false,
+                        breakPages: true,
+                        renderHeaders: true,
+                        renderFooters: true,
+                        useBase64URL: true,
+                    });
+                } catch {
+                    try {
+                        const buf = await generatedBlob.arrayBuffer();
+                        const result = await mammoth.convertToHtml({ arrayBuffer: buf });
+                        setCoverLetterPreviewHtml(DOMPurify.sanitize(result.value));
+                        el.innerHTML = "";
+                    } catch {
+                        setPreviewError(
+                            isCsRegional
+                                ? "The CS cover letter was generated but could not be displayed in the browser. Use Download to open it in Word."
+                                : "Cover letter preview could not be rendered.",
+                        );
+                        setGeneratedBlobReady(false);
+                    }
+                }
             })();
             return;
         }
-        if (!fieldFixId) {
-            if (type === "work_order") {
-                const baseUrl =
-                    (typeof window !== "undefined" && (window as unknown as { _env_?: { VITE_API_URL?: string } })._env_?.VITE_API_URL) ||
-                    import.meta.env.VITE_API_URL ||
-                    "";
-                const path = "/api/documents/templates/QM_WORK_ORDER";
-                window.open(baseUrl ? `${baseUrl.replace(/\/$/, "")}${path}` : path, "_blank");
-            }
+        if (type === "work_order" || type === "vin_list") {
+            void (async () => {
+                try {
+                    const html = await renderXlsxPreviewHtml(generatedBlob);
+                    setXlsxPreviewHtml(html);
+                } catch {
+                    setXlsxPreviewHtml(null);
+                }
+            })();
+        }
+    }, [generatedBlob, generatedBlobReady, type, isCsRegional]);
+
+    const wantsGeneratedPreview =
+        preferGeneratedPreview &&
+        !file &&
+        !serverDocumentType &&
+        GENERATED_DOC_TYPES.includes(type as (typeof GENERATED_DOC_TYPES)[number]) &&
+        !!parseUuid(fieldFixId);
+
+    const handleDownload = () => {
+        if (file) {
+            triggerBlobDownload(file, file.name);
+            return;
+        }
+
+        // Best path: the preview already rendered the real file into memory, so
+        // download exactly that (no second round-trip / regeneration needed).
+        if (generatedBlob && generatedBlobReady === true) {
+            const ext = type === "cover_letter" ? "docx" : "xlsx";
+            const idPart = (parseUuid(fieldFixId) || "draft").slice(0, 8);
+            const name =
+                serverFileName && serverFileName.trim() !== ""
+                    ? serverFileName
+                    : `${type}_${idPart}.${ext}`;
+            triggerBlobDownload(generatedBlob, name);
+            return;
+        }
+
+        const safeFieldFixId = parseUuid(fieldFixId);
+        if (safeFieldFixId && serverDocumentType) {
+            void (async () => {
+                try {
+                    await api.fieldFixes.downloadStoredDocumentToFile(
+                        safeFieldFixId,
+                        serverDocumentType,
+                        serverFileName || "document",
+                    );
+                } catch (err) {
+                    console.error("Document download failed", err);
+                    toast.error("Could not download this document. Please try again.");
+                }
+            })();
+            return;
+        }
+
+        const safeFieldFixIdForGen = parseUuid(fieldFixId);
+        if (!safeFieldFixIdForGen) {
+            toast.error("Save the field fix first, then download the generated document.");
             return;
         }
         if (type !== "cover_letter" && type !== "work_order" && type !== "vin_list") {
@@ -186,11 +411,21 @@ export function DocumentPreview({ type, data, file, fieldFixId, regionId = null,
         }
         void (async () => {
             try {
-                await api.fieldFixes.downloadDocumentToFile(fieldFixId, type, {
+                await api.fieldFixes.downloadDocumentToFile(safeFieldFixIdForGen, type, {
                     regionId: regionId ?? undefined,
+                    roRegionId: roRegionId ?? undefined,
+                    portalRole: portalRole ?? undefined,
+                    // Match the in-flight preview: render live from the active
+                    // template + current data instead of requiring a persisted doc.
+                    previewDraft: effectivePreviewDraft,
+                    includeVinList,
+                    includeMarketName,
                 });
             } catch (err) {
                 console.error("Document download failed", err);
+                toast.error(
+                    "Could not generate this document for download. Make sure the field fix has VINs and the required details, then try again.",
+                );
             }
         })();
     };
@@ -222,221 +457,351 @@ export function DocumentPreview({ type, data, file, fieldFixId, regionId = null,
         }
     };
 
+    const renderGeneratedDocument = () => {
+        if (generatedBlobLoading || generatedBlobReady === null) {
+            return (
+                <div className="flex flex-col items-center justify-center p-16 text-slate-500 bg-white rounded-xl border border-dashed border-slate-200">
+                    <Loader2 className="h-8 w-8 animate-spin mb-3 text-[#D80C0C]" />
+                    <p className="text-sm font-medium">Loading generated document…</p>
+                </div>
+            );
+        }
+
+        if (type === "cover_letter") {
+            if (coverLetterPreviewHtml) {
+                return (
+                    <div
+                        id="document-preview-content"
+                        className="bg-white mx-auto shadow-sm border border-slate-200 overflow-auto max-w-full min-h-[480px] p-4 sm:p-6 cs-cover-letter-mammoth-preview text-[11px] leading-normal text-black [&_*]:text-black [&_table]:border-collapse [&_td]:border [&_td]:border-slate-300 [&_td]:px-1.5 [&_td]:py-0.5"
+                        dangerouslySetInnerHTML={{ __html: coverLetterPreviewHtml }}
+                    />
+                );
+            }
+            return (
+                <div
+                    id="document-preview-content"
+                    className="bg-slate-100 w-full overflow-auto min-h-[480px] py-4 text-black [&_.docx-wrapper]:bg-transparent [&_.docx-wrapper]:p-0 [&_.docx-wrapper]:flex [&_.docx-wrapper]:flex-col [&_.docx-wrapper]:items-center [&_.docx-wrapper]:text-black [&_.docx-wrapper_*]:!text-black [&_.docx-wrapper>section.docx]:shadow-md [&_.docx-wrapper>section.docx]:my-2 [&_.docx-wrapper>section.docx]:bg-white [&_.docx-wrapper>section.docx]:shrink-0"
+                >
+                    <div ref={docxPreviewRef} className="docx-preview-host w-fit min-w-full text-black [&_*]:!text-black" />
+                </div>
+            );
+        }
+
+        if (type === "work_order" || type === "vin_list") {
+            if (!xlsxPreviewHtml) {
+                return (
+                    <div className="flex flex-col items-center justify-center p-12 text-slate-500 bg-white rounded-xl border border-dashed">
+                        <FileText className="h-10 w-10 mb-3 opacity-30" />
+                        <p className="text-sm font-medium">Spreadsheet preview unavailable</p>
+                        <p className="text-xs text-slate-400 mt-1">Use Download to open the file locally.</p>
+                    </div>
+                );
+            }
+            return (
+                <div
+                    id="document-preview-content"
+                    className="bg-slate-100 w-full overflow-auto min-h-[480px] py-4"
+                >
+                    <div
+                        className="generated-xlsx-preview mx-auto w-fit min-w-full bg-white px-2 py-3 shadow-sm [&_.xlsx-preview-table_td]:box-border"
+                        dangerouslySetInnerHTML={{
+                            __html: DOMPurify.sanitize(xlsxPreviewHtml, { ADD_ATTR: ["style"] }),
+                        }}
+                    />
+                </div>
+            );
+        }
+
+        return null;
+    };
+
+    const renderPreviewUnavailable = () => (
+        <div className="flex flex-col items-center justify-center p-12 text-slate-600 bg-white rounded-xl border border-dashed border-slate-300 min-h-[320px]">
+            <FileText className="h-10 w-10 mb-3 opacity-40" />
+            <p className="text-sm font-medium text-center max-w-md">
+                {previewError || "Document preview is unavailable."}
+            </p>
+            {isCsRegional && fieldFixId && type !== "uploaded_file" && (
+                <p className="text-xs text-slate-500 mt-2 text-center max-w-md">
+                    CS documents use the KTB notification template (not the QM cover letter layout).
+                    Use Download to open the generated file in Word if the inline preview fails.
+                </p>
+            )}
+        </div>
+    );
+
+    /**
+     * QM cover letter live-preview — matches the raw Word-document layout:
+     * no shading, single black hairline borders, vertical rotated labels for
+     * the "Warranty claim", "Necessary Parts" and "Treatment of old parts"
+     * row groups, `[Text Box]` placeholders inside data cells, and a tight
+     * fixed-width canvas so the preview reads like a real document instead of
+     * stretching across the whole modal.
+     */
     const renderCoverLetter = () => {
-        const cftNo = data.cftNumber != null && data.cftNumber !== "" ? String(data.cftNumber) : "";
-        const cftTeam = data.cftType != null && data.cftType !== "" ? String(data.cftType) : "";
-        const title = data.name != null && data.name !== "" ? String(data.name) : "";
-        const model = data.vehicleModelName != null && data.vehicleModelName !== "" ? String(data.vehicleModelName) : "";
+        const v = (val: unknown) => (val == null || val === "" ? "" : String(val));
+        const cftNo = v(data.cftNumber);
+        const cftTeam = v(data.cftType);
+        const title = v(data.name);
+        const model = v(data.vehicleModelName);
         const vinCount = Number(data.totalVINs) || 0;
-        const failureDesc =
-            (data.workDescription != null && String(data.workDescription).trim() !== ""
-                ? String(data.workDescription)
-                : data.workSummary != null && String(data.workSummary).trim() !== ""
-                  ? String(data.workSummary)
-                  : "") || "—";
-        const workDesc =
-            data.workSummary != null && String(data.workSummary).trim() !== "" ? String(data.workSummary) : failureDesc;
-        const effFrom = formatMonthYear(data.qmReleaseDate);
-        const effTo = formatMonthYear(data.targetEndDate);
-        const effectiveLine = `From the start/end of ${effFrom} to the end of ${effTo}`;
+        const failureDesc = (v(data.workDescription).trim() || v(data.workSummary).trim()) || "—";
+        const workDesc = v(data.workSummary).trim() || failureDesc;
+        const manufacturerKey = v(data.manufacturerKey).trim() || v(data.modelCode).trim() || "";
+        const ecTypeApproval = v(data.ecTypeApproval).trim();
+
+        const letterDateRaw = data.qmReleaseDate ?? data.targetEndDate ?? new Date();
+        const ld = letterDateRaw instanceof Date ? letterDateRaw : new Date(String(letterDateRaw));
+        const letterDate = Number.isNaN(ld.getTime())
+            ? ""
+            : `${String(ld.getDate()).padStart(2, "0")}.${String(ld.getMonth() + 1).padStart(2, "0")}.${ld.getFullYear()}`;
+
+        // Country count label "(N countries)" — best effort from the loaded VIN rows.
+        const countrySet = new Set<string>();
+        for (const row of Array.isArray(vinRows) ? vinRows : []) {
+            const c =
+                (row as Record<string, unknown>).country_name ??
+                (row as Record<string, unknown>).countryName ??
+                (row as Record<string, unknown>).country ??
+                "";
+            const s = typeof c === "string" ? c.trim() : "";
+            if (s) countrySet.add(s);
+        }
+        const countryLabel = countrySet.size > 0
+            ? `(${countrySet.size} ${countrySet.size === 1 ? "country" : "countries"})`
+            : "";
+
+        // Raw Word-style cells: 1px solid black, white background, no shading.
+        const cBase = "border border-black border-solid align-top text-[11px] leading-snug p-1.5";
+        const cLabel = `${cBase} font-bold`;
+        const cValue = `${cBase} whitespace-pre-wrap`;
+        const cCenter = `${cBase} text-center`;
+        const cHeader = `${cBase} font-bold text-center align-middle`;
+        // Narrow side-column with rotated bold label, ~36px wide as in the reference doc.
+        const vLabelCell = `${cBase} font-bold text-center align-middle w-[36px] min-w-[36px] max-w-[36px] p-0`;
+
+        const VLabel = ({ children }: { children: string }) => (
+            <div className="flex h-full w-full items-center justify-center py-1">
+                <span
+                    className="block whitespace-nowrap text-center text-[11px] font-bold leading-tight tracking-tight"
+                    style={{ writingMode: "vertical-rl", transform: "rotate(180deg)" }}
+                >
+                    {children}
+                </span>
+            </div>
+        );
+
+        const TextBox = () => (
+            <span className="inline-block border border-black border-solid px-1.5 py-0.5 text-[10px] font-normal">[Text Box]</span>
+        );
 
         return (
             <div
                 id="document-preview-content"
-                className="mx-auto min-h-[1000px] w-full max-w-full border border-neutral-300 bg-white p-6 font-sans text-[11px] leading-normal text-black shadow-inner sm:p-8"
+                className="mx-auto w-full max-w-[760px] bg-white p-4 text-black sm:p-6"
                 style={{ fontFamily: "Calibri, Arial, Helvetica, sans-serif" }}
             >
-                <h1 className="mb-2 text-center text-[12px] font-bold underline decoration-black underline-offset-2">
-                    To: Senior Manager, Customer Services - FUSO Technical Field Service and Warranty
-                </h1>
-                <p className="mb-4 text-center text-[11px]">
+                {/* Intro line — matches the reference Word doc */}
+                <p className="mb-2 text-[11px]">
                     Please make necessary arrangements for the modification work as follows.
                 </p>
 
-                <table className="w-full border-collapse border border-black border-solid table-fixed">
+                {/* Main detail table */}
+                <table className="w-full border-collapse table-fixed text-[11px]">
                     <colgroup>
-                        <col className="w-[10%]" />
-                        <col className="w-[22%]" />
-                        <col className="w-[22%]" />
-                        <col className="w-[22%]" />
-                        <col className="w-[24%]" />
+                        <col style={{ width: "36px" }} />
+                        <col style={{ width: "16%" }} />
+                        <col style={{ width: "26%" }} />
+                        <col style={{ width: "16%" }} />
+                        <col style={{ width: "16%" }} />
+                        <col style={{ width: "auto" }} />
                     </colgroup>
                     <tbody>
                         <tr>
-                            <td colSpan={2} className={clCell}>
-                                <span className="font-bold">CFT No.</span>
-                                <div className="mt-1 min-h-[1.25rem] whitespace-pre-wrap">{cftNo || "\u00a0"}</div>
-                            </td>
-                            <td colSpan={3} className={clCell}>
-                                <span className="font-bold">CFT Team</span>
-                                <div className="mt-1 min-h-[1.25rem] whitespace-pre-wrap">{cftTeam || "\u00a0"}</div>
+                            <td className={cLabel} colSpan={2}>CFT No.</td>
+                            <td className={cValue}>{cftNo || "\u00a0"}</td>
+                            <td className={cLabel}>CFT Team</td>
+                            <td className={cValue} colSpan={2}>{cftTeam || "\u00a0"}</td>
+                        </tr>
+                        <tr>
+                            <td className={cLabel} colSpan={2}>Title</td>
+                            <td className={cValue} colSpan={4}>{title || "\u00a0"}</td>
+                        </tr>
+                        <tr>
+                            <td className={cLabel} colSpan={2}>Model</td>
+                            <td className={cValue}>{model || "\u00a0"}</td>
+                            <td className={cLabel}>Number of<br/>Affected Vehicles</td>
+                            <td className={cValue} colSpan={2}>
+                                Total: {vinCount} units {countryLabel}&nbsp;&nbsp;See attachment 1
                             </td>
                         </tr>
                         <tr>
-                            <td colSpan={5} className={clCell}>
-                                <span className="font-bold">Title</span>
-                                <div className="mt-1 min-h-[1.25rem] whitespace-pre-wrap font-normal">{title || "\u00a0"}</div>
-                            </td>
+                            <td className={cLabel} colSpan={2}>Description<br/>of failure</td>
+                            <td className={cValue} colSpan={4}>{failureDesc}</td>
                         </tr>
                         <tr>
-                            <td className={clCell}>
-                                <span className="font-bold">Model</span>
-                                <div className="mt-1 min-h-[1.25rem] whitespace-pre-wrap">{model || "\u00a0"}</div>
-                            </td>
-                            <td className={clCell}>
-                                <span className="font-bold">Number of Affected Vehicles</span>
-                            </td>
-                            <td className={clCell} colSpan={3}>
-                                <span className="underline decoration-wavy decoration-red-600">
-                                    Total: {vinCount} units
-                                </span>{" "}
-                                <span className="underline decoration-blue-600">(x countries)</span>{" "}
-                                <AttachmentBox>[See attachment 1]</AttachmentBox>
-                            </td>
+                            <td className={cLabel} colSpan={2}>Effective<br/>timing</td>
+                            <td className={cValue}>{letterDate || "\u00a0"}</td>
+                            <td className={cLabel}>Description<br/>of work</td>
+                            <td className={cValue} colSpan={2}>{workDesc}</td>
                         </tr>
                         <tr>
-                            <td colSpan={5} className={clCell}>
-                                <span className="font-bold">Description of failure</span>
-                                <div className="mt-2 min-h-[2.5rem] whitespace-pre-wrap text-[11px] font-normal leading-snug">
-                                    {failureDesc}
+                            <td className={cLabel} colSpan={2}>Manufacturer Key</td>
+                            <td className={cValue}>{manufacturerKey || "\u00a0"}</td>
+                            <td className={cLabel}>EC type<br/>approval</td>
+                            <td className={cValue} colSpan={2}>{ecTypeApproval || "\u00a0"}</td>
+                        </tr>
+
+                        {/* Warranty claim block — vertical label + 1 header + 3 data rows */}
+                        <tr>
+                            <td className={vLabelCell} rowSpan={4}><VLabel>Warranty claim</VLabel></td>
+                            <td className={cHeader} colSpan={2}>Work Description</td>
+                            <td className={cHeader}>MFTBC Internal Order</td>
+                            <td className={cHeader}>Allowable Labor Time<br/>[Hour/unit]</td>
+                            <td className={cHeader}>Distributor warranty<br/>order No.</td>
+                        </tr>
+                        <tr>
+                            <td className={cValue} colSpan={2}><TextBox /></td>
+                            <td className={cValue}>{"\u00a0"}</td>
+                            <td className={cValue}>{"\u00a0"}</td>
+                            <td className={cValue}>{"\u00a0"}</td>
+                        </tr>
+                        <tr>
+                            <td className={cValue} colSpan={2}>{"\u00a0"}</td>
+                            <td className={cValue}>{"\u00a0"}</td>
+                            <td className={cValue}>{"\u00a0"}</td>
+                            <td className={cValue}>{"\u00a0"}</td>
+                        </tr>
+                        <tr>
+                            <td className={cValue} colSpan={2}>{"\u00a0"}</td>
+                            <td className={cValue}>{"\u00a0"}</td>
+                            <td className={cValue}>{"\u00a0"}</td>
+                            <td className={cValue}>{"\u00a0"}</td>
+                        </tr>
+
+                        {/* Work procedure pointer */}
+                        <tr>
+                            <td className={cLabel} colSpan={2}>Work procedure</td>
+                            <td className={cValue} colSpan={4}><TextBox /></td>
+                        </tr>
+
+                        {/* Necessary Parts block — vertical label + inner 8-col grid */}
+                        <tr>
+                            <td className={vLabelCell} rowSpan={5}><VLabel>Necessary Parts</VLabel></td>
+                            <td className={cHeader}>No</td>
+                            <td className={cHeader}>Parts no.</td>
+                            <td className={cHeader}>Parts name</td>
+                            <td className={cHeader}>Quantity/vehicle</td>
+                            <td className={cHeader}>
+                                <div className="grid grid-cols-3 gap-0 text-[10px]">
+                                    <span>Number<br/>of units</span>
+                                    <span className="border-l border-black px-0.5">Quantity</span>
+                                    <span className="border-l border-black px-0.5">Delivery<br/>time / note</span>
                                 </div>
                             </td>
                         </tr>
                         <tr>
-                            <td className={clCell}>
-                                <span className="font-bold">Effective timing</span>
+                            <td className={cCenter}>1</td>
+                            <td className={cValue}><TextBox /></td>
+                            <td className={cValue}>{"\u00a0"}</td>
+                            <td className={cValue}>{"\u00a0"}</td>
+                            <td className={cValue}>{"\u00a0"}</td>
+                        </tr>
+                        <tr>
+                            <td className={cCenter}>2</td>
+                            <td className={cValue}>{"\u00a0"}</td>
+                            <td className={cValue}>{"\u00a0"}</td>
+                            <td className={cValue}>{"\u00a0"}</td>
+                            <td className={cValue}>{"\u00a0"}</td>
+                        </tr>
+                        <tr>
+                            <td className={cCenter}>3</td>
+                            <td className={cValue}>{"\u00a0"}</td>
+                            <td className={cValue}>{"\u00a0"}</td>
+                            <td className={cValue}>{"\u00a0"}</td>
+                            <td className={cValue}>{"\u00a0"}</td>
+                        </tr>
+                        <tr>
+                            <td className={cLabel}>Supply<br/>method</td>
+                            <td className={cValue} colSpan={3}>Kit to be ordered via D2S</td>
+                            <td className={cValue}>{"\u00a0"}</td>
+                        </tr>
+
+                        {/* Treatment of old parts + 4-slot signature grid */}
+                        <tr>
+                            <td className={vLabelCell} rowSpan={2}><VLabel>Treatment of old parts</VLabel></td>
+                            <td className={cValue} colSpan={2}>
+                                <div>1.Disposal&nbsp;(&nbsp;&nbsp;&nbsp;✓&nbsp;&nbsp;&nbsp;)</div>
+                                <div>2.Return&nbsp;&nbsp;&nbsp;(&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;)</div>
+                                <div>3.Other&nbsp;&nbsp;&nbsp;(&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;)</div>
                             </td>
-                            <td className={clCell} colSpan={2}>
-                                {effectiveLine}
-                            </td>
-                            <td className={clCell} colSpan={2}>
-                                <span className="font-bold">Description of work</span>
-                                <div className="mt-2 min-h-[2.5rem] whitespace-pre-wrap text-[11px] font-normal leading-snug">
-                                    {workDesc}
+                            <td className={vLabelCell}><VLabel>QMM L3</VLabel></td>
+                            <td className={vLabelCell}><VLabel>QMM L4</VLabel></td>
+                            <td className={cValue}>
+                                <div className="grid grid-cols-2 gap-0">
+                                    <div className="text-center"><VLabel>PST L4</VLabel></div>
+                                    <div className="border-l border-black border-solid text-center"><VLabel>FA staff</VLabel></div>
                                 </div>
                             </td>
                         </tr>
                         <tr>
-                            <td className={`${clCell} w-10 max-w-[2.25rem] p-1`} rowSpan={2}>
-                                <VerticalLabel>Warranty claim</VerticalLabel>
-                            </td>
-                            <td className={clTh}>Work Description</td>
-                            <td className={clTh}>MFTBC Internal Order</td>
-                            <td className={clTh}>Allowable Labor Time [Hour/unit]</td>
-                            <td className={clTh}>Distributor warranty order No.</td>
-                        </tr>
-                        <tr>
-                            <td colSpan={4} className={`${clCellCenter} min-h-[4.5rem] py-6`}>
-                                <AttachmentBox>[See attachment 2]</AttachmentBox>
-                            </td>
-                        </tr>
-                        <tr>
-                            <td colSpan={2} className={`${clCell} font-bold`}>
-                                Work procedure
-                            </td>
-                            <td colSpan={3} className={`${clCellCenter} min-h-[3rem]`}>
-                                <AttachmentBox>[See attachment 3]</AttachmentBox>
-                            </td>
-                        </tr>
-                        <tr>
-                            <td className={`${clCell} w-10 max-w-[2.25rem] p-1 align-middle`} rowSpan={2}>
-                                <VerticalLabel>Necessary Parts</VerticalLabel>
-                            </td>
-                            <td colSpan={4} className="border border-black border-solid p-0 align-stretch">
-                                <table className="w-full border-collapse text-[10px]">
-                                    <thead>
-                                        <tr>
-                                            <td className={clTh}>No</td>
-                                            <td className={clTh}>Parts no.</td>
-                                            <td className={clTh}>Parts name</td>
-                                            <td className={clTh}>Quantity/vehicle</td>
-                                            <td className={clTh}>Number of units</td>
-                                            <td className={clTh}>Quantity</td>
-                                            <td className={clTh}>Delivery time</td>
-                                            <td className={clTh}>note</td>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        <tr>
-                                            <td className={clCellCenter}>1</td>
-                                            <td className={clCell} colSpan={6}>
-                                                <div className="relative min-h-[3rem] py-3">
-                                                    <div className="pointer-events-none absolute inset-1 flex items-center justify-center border border-dashed border-neutral-500 bg-neutral-100/90">
-                                                        <span className="text-[10px] font-normal">See attachment 3</span>
-                                                    </div>
-                                                </div>
-                                            </td>
-                                            <td className={clCell} />
-                                        </tr>
-                                        <tr>
-                                            <td className={clCellCenter}>2</td>
-                                            <td className={clCell} colSpan={7} />
-                                        </tr>
-                                        <tr>
-                                            <td className={clCellCenter}>3</td>
-                                            <td className={clCell} colSpan={7} />
-                                        </tr>
-                                    </tbody>
-                                </table>
-                            </td>
-                        </tr>
-                        <tr>
-                            <td className={`${clCell} font-bold`}>Supply method</td>
-                            <td className={clCell} colSpan={3}>
-                                {"\u00a0"}
-                            </td>
-                        </tr>
-                        <tr>
-                            <td className={`${clCell} w-10 max-w-[2.25rem] p-1 align-middle`}>
-                                <VerticalLabel>Treatment of old parts</VerticalLabel>
-                            </td>
-                            <td className={clCell} colSpan={2}>
-                                <ol className="list-decimal pl-4 text-[11px] leading-relaxed">
-                                    <li>
-                                        Disposal (<span className="inline-block min-w-[2rem] border-b border-black" />)
-                                    </li>
-                                    <li>
-                                        Return (<span className="inline-block min-w-[2rem] border-b border-black" />)
-                                    </li>
-                                    <li>Other (No replacement parts)</li>
-                                </ol>
-                            </td>
-                            <td colSpan={2} className="border border-black border-solid p-0 align-stretch">
-                                <table className="h-full min-h-[120px] w-full border-collapse">
-                                    <tbody>
-                                        <tr>
-                                            <td className={`${clCellCenter} w-1/2`}>
-                                                <VerticalLabel>QMM L3</VerticalLabel>
-                                            </td>
-                                            <td className={`${clCellCenter} w-1/2`}>
-                                                <VerticalLabel>QMM L4</VerticalLabel>
-                                            </td>
-                                        </tr>
-                                        <tr>
-                                            <td className={clCellCenter}>
-                                                <VerticalLabel>PST L4</VerticalLabel>
-                                            </td>
-                                            <td className={clCellCenter}>
-                                                <VerticalLabel>FA staff</VerticalLabel>
-                                            </td>
-                                        </tr>
-                                    </tbody>
-                                </table>
-                            </td>
+                            <td className={cValue} colSpan={2}>{"\u00a0"}</td>
+                            <td className={cValue}>{"\u00a0"}</td>
+                            <td className={cValue}>{"\u00a0"}</td>
+                            <td className={cValue}>{"\u00a0"}</td>
                         </tr>
                     </tbody>
                 </table>
 
-                <div className="mt-4 flex flex-wrap justify-end gap-8 text-[11px]">
-                    <label className="inline-flex cursor-default items-center gap-2">
-                        <span className="inline-block h-3.5 w-3.5 shrink-0 border border-black border-solid bg-white" />
+                {/* Checklist — matches the reference doc */}
+                <div className="mt-3 space-y-0.5 text-[11px]">
+                    <div className="flex items-center gap-2">
+                        <span aria-hidden className="inline-flex h-3.5 w-3.5 items-center justify-center border border-black border-solid bg-white text-[10px] leading-none">✓</span>
                         CS TA/SCF checked
-                    </label>
-                    <label className="inline-flex cursor-default items-center gap-2">
-                        <span className="inline-block h-3.5 w-3.5 shrink-0 border border-black border-solid bg-white" />
+                    </div>
+                    <div className="flex items-center gap-2">
+                        <span aria-hidden className="inline-flex h-3.5 w-3.5 items-center justify-center border border-black border-solid bg-white text-[10px] leading-none">✓</span>
                         D2S 5 items checked
-                    </label>
+                    </div>
                 </div>
+
+                {/* Revision history table — header row + sub-header + 5 empty rows */}
+                <table className="mt-4 w-full border-collapse table-fixed text-[11px]">
+                    <colgroup>
+                        <col style={{ width: "7%" }} />
+                        <col style={{ width: "43%" }} />
+                        <col style={{ width: "14%" }} />
+                        <col style={{ width: "9%" }} />
+                        <col style={{ width: "9%" }} />
+                        <col style={{ width: "9%" }} />
+                        <col style={{ width: "9%" }} />
+                    </colgroup>
+                    <tbody>
+                        <tr>
+                            <td className={cHeader} rowSpan={2}>Rev</td>
+                            <td className={cHeader} rowSpan={2}>Contents of the revision</td>
+                            <td className={cHeader} rowSpan={2}>Date</td>
+                            <td className={cHeader} colSpan={4}>Signature</td>
+                        </tr>
+                        <tr>
+                            <td className={cHeader}>QMM L3</td>
+                            <td className={cHeader}>QMM L4</td>
+                            <td className={cHeader}>PST L4</td>
+                            <td className={cHeader}>FA staff</td>
+                        </tr>
+                        {[1, 2, 3, 4, 5].map((i) => (
+                            <tr key={i}>
+                                <td className={cValue}>{"\u00a0"}</td>
+                                <td className={cValue}>{"\u00a0"}</td>
+                                <td className={cValue}>{"\u00a0"}</td>
+                                <td className={cValue}>{"\u00a0"}</td>
+                                <td className={cValue}>{"\u00a0"}</td>
+                                <td className={cValue}>{"\u00a0"}</td>
+                                <td className={cValue}>{"\u00a0"}</td>
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
             </div>
         );
     };
@@ -733,11 +1098,11 @@ export function DocumentPreview({ type, data, file, fieldFixId, regionId = null,
     };
 
     const renderUploadedFile = () => {
-        const previewUrl = localObjectUrl || serverPreview?.url;
+        const previewUrl = safePdfIframeSrc;
         const displayName = file?.name || serverFileName || "Document";
         const isPdf = file
             ? file.type === "application/pdf" || file.name.endsWith(".pdf")
-            : (serverPreview?.mime || "").includes("pdf") || displayName.toLowerCase().endsWith(".pdf");
+            : (serverPreviewMime || "").includes("pdf") || displayName.toLowerCase().endsWith(".pdf");
 
         if (!previewUrl) {
             return (
@@ -775,9 +1140,9 @@ export function DocumentPreview({ type, data, file, fieldFixId, regionId = null,
                 </div>
 
                 <div className="flex-1 rounded-2xl overflow-hidden border border-slate-200 bg-slate-50 flex items-center justify-center relative min-h-[600px] shadow-inner">
-                    {isPdf ? (
+                    {isPdf && previewUrl ? (
                         <iframe src={previewUrl} className="w-full h-full border-0 absolute inset-0" title="PDF Preview" />
-                    ) : (
+                    ) : !isPdf ? (
                         <div className="text-center p-12 max-w-sm">
                             <div className="w-24 h-24 bg-white rounded-[2rem] shadow-2xl flex items-center justify-center mx-auto mb-8 ring-1 ring-slate-100/50">
                                 <FileText className="h-12 w-12 text-[#D80C0C]" />
@@ -791,6 +1156,8 @@ export function DocumentPreview({ type, data, file, fieldFixId, regionId = null,
                                 <Download className="h-4 w-4 mr-2" /> Download Document
                             </Button>
                         </div>
+                    ) : (
+                        <div className="text-center p-12 text-slate-500 text-sm">Preview unavailable for this document.</div>
                     )}
                 </div>
 
@@ -808,7 +1175,20 @@ export function DocumentPreview({ type, data, file, fieldFixId, regionId = null,
     const previewTitle = type.replace("_", " ").toUpperCase();
     const step1Active = type === "cover_letter";
     const step2Active = type === "work_order";
-    const draftFilename = type === "cover_letter" ? "Draft_Cover_Letter_v1.pdf" : type === "work_order" ? "002_Template_order (1).xlsx" : "Document_Preview.pdf";
+    const draftFilename =
+        generatedBlobReady === true
+            ? type === "cover_letter"
+                ? "Cover_Letter.docx"
+                : type === "work_order"
+                  ? "Work_Order.xlsx"
+                  : type === "vin_list"
+                    ? "VIN_List.xlsx"
+                    : "Document"
+            : type === "cover_letter"
+              ? "Draft_Cover_Letter_v1.pdf"
+              : type === "work_order"
+                ? "002_Template_order (1).xlsx"
+                : "Document_Preview.pdf";
     const confirmLabel = isSequentialFlow
         ? (type === "cover_letter" ? "Confirm & Continue" : "Confirm & Finish")
         : "Mark as Reviewed";
@@ -856,10 +1236,18 @@ export function DocumentPreview({ type, data, file, fieldFixId, regionId = null,
             {/* Scrollable content — document clearly readable */}
             <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6">
                 <div className="flex w-full min-w-0 flex-col items-stretch py-2">
-                    {type === "cover_letter" && renderCoverLetter()}
-                    {type === "work_order" && renderWorkOrder()}
-                    {type === "vin_list" && renderVinList()}
-                    {type === "uploaded_file" && renderUploadedFile()}
+                    {wantsGeneratedPreview ? (
+                        generatedBlobReady === false ? renderPreviewUnavailable() : renderGeneratedDocument()
+                    ) : isCsRegional ? (
+                        renderPreviewUnavailable()
+                    ) : (
+                        <>
+                            {type === "cover_letter" && renderCoverLetter()}
+                            {type === "work_order" && renderWorkOrder()}
+                            {type === "vin_list" && renderVinList()}
+                            {type === "uploaded_file" && renderUploadedFile()}
+                        </>
+                    )}
                 </div>
             </div>
 

@@ -4,6 +4,7 @@ import { api, DBFieldFix } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import ProtectedRoute from "../modules/user-management/components/ProtectedRoute";
 import Login from "../modules/user-management/pages/Login";
+import { authEntryRoute, isSsoEnabled } from "../lib/authEntry";
 import ManageUsers from "../modules/user-management/pages/ManageUsers";
 import ManageRoles from "../modules/user-management/pages/ManageRoles";
 import DeactivatedUsers from "../modules/user-management/pages/DeactivatedUsers";
@@ -33,6 +34,11 @@ import SmartRedirect from "../modules/user-management/components/common/SmartRed
 import SmartHomeRedirect from "../modules/user-management/components/common/SmartHomeRedirect";
 import Notifications from "../modules/notifications/pages/Notifications";
 import NotificationDetail from "../modules/notifications/pages/NotificationDetail";
+import { useFieldFixDetailById } from "../hooks/useFieldFixDetailById";
+import { parseVinValidationState, type VinValidationState } from "./lib/vinValidationSummary";
+import TemplateMasterPage from "./components/admin/TemplateMasterPage";
+import NotificationRecipientPage from "./components/admin/NotificationRecipientPage";
+import WscBucketMasterPage from "./components/admin/WscBucketMasterPage";
 
 export type UserRole = "creator" | "fa_staff" | "pst_l4" | "qm_l4" | "qm_l3" | "approver" | "cs_approver" | "cshq" | "gd" | "ro" | "admin";
 
@@ -73,6 +79,7 @@ export interface FieldFix {
   wscCode?: string;
   kitPartNumber?: string;
   mftbcAccountingOrder?: string;
+  manufacturerKey?: string;
   qmReleaseDate: string;
   targetDate: string;
   totalVINs: number;
@@ -106,6 +113,7 @@ export interface FieldFix {
   plannedLabourCost?: number;
   plannedServicesCost?: number;
   plannedNonOemCost?: number;
+  plannedJimuhiCost?: number;
   cftNumber?: string;
   cftType?: string;
   regionCode?: string;
@@ -130,6 +138,12 @@ export interface FieldFix {
   gdReleaseExternalEmails?: string[];
   /** RO: this field fix has been released to RO for at least one in-scope WSC region (see region releases). */
   roRegionReleasedToScope?: boolean;
+  /** RO detail: workflow status for the selected RC region scope. */
+  rcRegionScopedStatus?: FieldFix["status"];
+  /** RO detail/list: true when the scoped region has released to GD. */
+  rcRegionReleasedToGd?: boolean;
+  rcRegionReleasedToGdAt?: string;
+  rcRegionReleasedToGdBy?: string;
   /** FF-wide: at least one region has been released to RO. */
   anyRegionReleasedToRo?: boolean;
   /** FF-wide: at least one GD country has been selected/released. */
@@ -140,7 +154,11 @@ export interface FieldFix {
   affectedRegionCount?: number;
   /** FF-wide: true when every impacted region has been released to RO. */
   allRegionsReleasedToRo?: boolean;
+  /** Persisted VIN list validation result from create/submit (JSONB). */
+  vinValidationState?: VinValidationState;
 }
+
+export type { VinValidationState, VinValidationSummary } from "./lib/vinValidationSummary";
 
 interface FieldFixRouteAccess {
   path: string;
@@ -208,19 +226,20 @@ export function mapDbToFieldFix(db: DBFieldFix): FieldFix {
     id: db.id,
     name: db.name,
     qmCode: db.ff_qm_code_number || "",
-    wscCode: db.wsc_code || undefined,
+    wscCode: (db.scoped_wsc_codes ?? db.wsc_code) || undefined,
     kitPartNumber: db.kit_part_number || undefined,
     mftbcAccountingOrder: db.mftbc_accounting_order || undefined,
+    manufacturerKey: db.manufacturer_key || undefined,
     qmReleaseDate: db.qm_release_date || "",
     targetDate: db.target_end_date || "",
-    totalVINs: db.total_vins || 0,
-    completedVINs: db.completed_vins || 0,
+    totalVINs: (db.scoped_total_vins ?? db.total_vins) || 0,
+    completedVINs: (db.scoped_completed_vins ?? db.completed_vins) || 0,
     campaignType: db.campaign_type,
     severity: db.severity,
     status: db.status as FieldFix["status"],
     regionId: db.region_id || undefined,
     countryId: db.country_id || undefined,
-    regionCenter: db.region_name || undefined,
+    regionCenter: (db.scoped_region_name ?? db.region_name) || undefined,
     laborHours: Number(db.labor_hours) || 0,
     vehicleCategory: db.vehicle_model_category || "Truck",
     vehicleModelId: db.vehicle_model_id || undefined,
@@ -243,6 +262,7 @@ export function mapDbToFieldFix(db: DBFieldFix): FieldFix {
     plannedLabourCost: db.planned_labour_cost ?? undefined,
     plannedServicesCost: db.planned_services_cost ?? undefined,
     plannedNonOemCost: db.planned_non_oem_cost ?? undefined,
+    plannedJimuhiCost: db.planned_jimuhi_cost ?? undefined,
     cftNumber: db.cft_number || undefined,
     cftType: db.cft_type || undefined,
     regionCode: db.region_code || undefined,
@@ -252,7 +272,7 @@ export function mapDbToFieldFix(db: DBFieldFix): FieldFix {
     vinRows: db.vins,
     falconSynced: db.falcon_synced ?? undefined,
     csReleaseDate: db.cs_release_date ?? undefined,
-    countryName: db.country_name ?? undefined,
+    countryName: db.scoped_country_name ?? db.country_name ?? undefined,
     csApproverSignedOff: db.cs_approver_signed_off === true,
     vinAffectedRegionIds: Array.isArray(db.vin_affected_region_ids) ? db.vin_affected_region_ids : undefined,
     csOverrides: db.cs_overrides && typeof db.cs_overrides === 'object' ? db.cs_overrides : undefined,
@@ -261,6 +281,16 @@ export function mapDbToFieldFix(db: DBFieldFix): FieldFix {
       ? db.gd_release_external_emails
       : undefined,
     roRegionReleasedToScope: Boolean(db.rc_region_released_to_scope),
+    rcRegionScopedStatus: db.rc_region_scoped_status
+      ? (db.rc_region_scoped_status as FieldFix["status"])
+      : db.rc_region_released_to_gd
+        ? "pending_gd"
+        : db.rc_region_released_to_scope
+          ? "pending_rc"
+          : undefined,
+    rcRegionReleasedToGd: db.rc_region_released_to_gd === true,
+    rcRegionReleasedToGdAt: db.rc_region_released_to_gd_at ?? undefined,
+    rcRegionReleasedToGdBy: db.rc_region_released_to_gd_by ?? undefined,
     anyRegionReleasedToRo: Boolean(db.any_region_released_to_ro),
     anyGdCountryReleased: Boolean(db.any_gd_country_released),
     releasedRegionCount:
@@ -268,6 +298,7 @@ export function mapDbToFieldFix(db: DBFieldFix): FieldFix {
     affectedRegionCount:
       typeof db.affected_region_count === "number" ? db.affected_region_count : undefined,
     allRegionsReleasedToRo: Boolean(db.all_regions_released_to_ro),
+    vinValidationState: parseVinValidationState(db.vin_validation_state),
   };
 }
 
@@ -340,7 +371,7 @@ function App() {
 
   const handleSaveFieldFix = async (fieldFix: FieldFix) => {
     setFieldFixes([fieldFix, ...fieldFixes]);
-    navigate("/dashboard");
+    navigate("/field-fixes");
     await fetchFieldFixes();
   };
 
@@ -360,15 +391,30 @@ function App() {
   };
 
   // Wait for auth to resolve before showing login or app
-  if (authLoading) return null;
+  if (authLoading) return (
+    <div className="flex items-center justify-center min-h-screen bg-background">
+      <div className="flex flex-col items-center gap-3">
+        <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
+        <span className="text-sm text-muted-foreground">Loading…</span>
+      </div>
+    </div>
+  );
 
   // Redirect to login if not authenticated
   if (!isAuthenticated) {
+    const entry = authEntryRoute();
     return (
       <>
         <Routes>
-          <Route path="/login" element={<Login />} />
-          <Route path="*" element={<Navigate to="/login" replace />} />
+          {isSsoEnabled() ? (
+            <>
+              <Route path="/" element={<Login />} />
+              <Route path="/login" element={<Navigate to="/" replace />} />
+            </>
+          ) : (
+            <Route path="/login" element={<Login />} />
+          )}
+          <Route path="*" element={<Navigate to={entry} replace />} />
         </Routes>
       </>
     );
@@ -773,6 +819,14 @@ function App() {
         } />
 
         <Route path="/profile" element={<Navigate to="/dashboard" replace />} />
+        <Route path="/profile/signature" element={<Navigate to="/dashboard" replace />} />
+        <Route path="/poc/signature" element={<Navigate to="/dashboard" replace />} />
+
+        {/* Document generation admin pages */}
+        <Route path="/admin/templates" element={<TemplateMasterPage />} />
+        <Route path="/admin/notification-recipients" element={<NotificationRecipientPage />} />
+        <Route path="/admin/wsc-buckets" element={<WscBucketMasterPage />} />
+
         <Route path="/reports-gallery" element={
           <ProtectedRoute requiredPermission="REPORTS_GALLERY_MAIN" requiredLevel="read_only">
             <ReportsGallery />
@@ -851,31 +905,14 @@ function App() {
 function FieldFixDetailWrapper({ userRole, onUpdateStatus }: { userRole: UserRole; onUpdateStatus: (id: string, status: FieldFix["status"], remarks?: string) => void | Promise<void> }) {
   const { id } = useParams();
   const onBack = useFieldFixBack();
-  const [detail, setDetail] = useState<FieldFix | null>(null);
-  const [detailLoading, setDetailLoading] = useState(true);
-  const refetchDetail = useCallback(() => {
-    if (!id) return;
-    api.fieldFixes.getById(id).then((db) => setDetail(mapDbToFieldFix(db))).catch(() => setDetail(null));
-  }, [id]);
-  useEffect(() => {
-    if (!id) {
-      setDetailLoading(false);
-      return;
-    }
-    setDetailLoading(true);
-    api.fieldFixes.getById(id).then((db) => {
-      setDetail(mapDbToFieldFix(db));
-    }).catch(() => {
-      setDetail(null);
-    }).finally(() => {
-      setDetailLoading(false);
-    });
-  }, [id]);
+  const fetchById = useCallback((fieldFixId: string) => api.fieldFixes.getById(fieldFixId), []);
+  const { detail, detailLoading, refetchDetail } = useFieldFixDetailById(id, fetchById);
   if (!id) return <div className="p-8 text-center text-muted-foreground font-medium">Invalid field fix.</div>;
   if (!detail && !detailLoading) return <div className="p-8 text-center text-muted-foreground font-medium">Field Fix not found.</div>;
-  if (!detail) return null;
+  if (!detail || detail.id !== id) return null;
   return (
     <FieldFixDetail
+      key={id}
       fieldFix={detail}
       userRole={userRole}
       onBack={onBack}
@@ -888,55 +925,29 @@ function FieldFixDetailWrapper({ userRole, onUpdateStatus }: { userRole: UserRol
 function CSHQFieldFixDetailWrapper() {
   const { id } = useParams();
   const onBack = useFieldFixBack();
-  const [detail, setDetail] = useState<FieldFix | null>(null);
-  const [detailLoading, setDetailLoading] = useState(true);
-  const refetchDetail = useCallback(() => {
-    if (!id) return;
-    api.fieldFixes.getById(id).then((db) => setDetail(mapDbToFieldFix(db))).catch(() => setDetail(null));
-  }, [id]);
-  useEffect(() => {
-    if (!id) {
-      setDetailLoading(false);
-      return;
-    }
-    setDetailLoading(true);
-    api.fieldFixes.getById(id).then((db) => setDetail(mapDbToFieldFix(db))).catch(() => setDetail(null)).finally(() => setDetailLoading(false));
-  }, [id]);
+  const fetchById = useCallback((fieldFixId: string) => api.fieldFixes.getById(fieldFixId), []);
+  const { detail, detailLoading, refetchDetail } = useFieldFixDetailById(id, fetchById);
   if (!id) return <div className="p-8 text-center text-muted-foreground font-medium">Invalid field fix.</div>;
   if (!detail && !detailLoading) return <div className="p-8 text-center text-muted-foreground font-medium">Field Fix not found.</div>;
-  if (!detail) return null;
-  return <CSHQFieldFixDetail fieldFix={detail} onBack={onBack} onRefresh={refetchDetail} />;
+  if (!detail || detail.id !== id) return null;
+  return <CSHQFieldFixDetail key={id} fieldFix={detail} onBack={onBack} onRefresh={refetchDetail} />;
 }
 
 function ROFieldFixDetailWrapper({ roRegionId }: { roRegionId: string | null }) {
   const { id } = useParams();
   const onBack = useFieldFixBack();
-  const [detail, setDetail] = useState<FieldFix | null>(null);
-  const [detailLoading, setDetailLoading] = useState(true);
-  const refetchDetail = useCallback(() => {
-    if (!id) return;
-    api.fieldFixes
-      .getById(id, { portal_role: "ro", rc_region_id: roRegionId || undefined })
-      .then((db) => setDetail(mapDbToFieldFix(db)))
-      .catch(() => setDetail(null));
-  }, [id, roRegionId]);
-  useEffect(() => {
-    if (!id) {
-      setDetailLoading(false);
-      return;
-    }
-    setDetailLoading(true);
-    api.fieldFixes
-      .getById(id, { portal_role: "ro", rc_region_id: roRegionId || undefined })
-      .then((db) => setDetail(mapDbToFieldFix(db)))
-      .catch(() => setDetail(null))
-      .finally(() => setDetailLoading(false));
-  }, [id, roRegionId]);
+  const fetchById = useCallback(
+    (fieldFixId: string) =>
+      api.fieldFixes.getById(fieldFixId, { portal_role: "ro", rc_region_id: roRegionId || undefined }),
+    [roRegionId],
+  );
+  const { detail, detailLoading, refetchDetail } = useFieldFixDetailById(id, fetchById);
   if (!id) return <div className="p-8 text-center text-muted-foreground font-medium">Invalid field fix.</div>;
   if (!detail && !detailLoading) return <div className="p-8 text-center text-muted-foreground font-medium">Field Fix not found.</div>;
-  if (!detail) return null;
+  if (!detail || detail.id !== id) return null;
   return (
     <ROFieldFixDetail
+      key={id}
       fieldFix={detail}
       roRegionId={roRegionId}
       onBack={onBack}
@@ -948,54 +959,35 @@ function ROFieldFixDetailWrapper({ roRegionId }: { roRegionId: string | null }) 
 function GDFieldFixDetailWrapper({ gdCountry }: { gdCountry: string | null }) {
   const { id } = useParams();
   const onBack = useFieldFixBack();
-  const [detail, setDetail] = useState<FieldFix | null>(null);
-  const [detailLoading, setDetailLoading] = useState(true);
-  const refetchDetail = useCallback(() => {
-    if (!id) return;
-    api.fieldFixes
-      .getById(id, { portal_role: "gd", gd_country: gdCountry || undefined })
-      .then((db) => setDetail(mapDbToFieldFix(db)))
-      .catch(() => setDetail(null));
-  }, [id, gdCountry]);
-  useEffect(() => {
-    if (!id) {
-      setDetailLoading(false);
-      return;
-    }
-    setDetailLoading(true);
-    api.fieldFixes
-      .getById(id, { portal_role: "gd", gd_country: gdCountry || undefined })
-      .then((db) => setDetail(mapDbToFieldFix(db)))
-      .catch(() => setDetail(null))
-      .finally(() => setDetailLoading(false));
-  }, [id, gdCountry]);
+  const fetchById = useCallback(
+    (fieldFixId: string) =>
+      api.fieldFixes.getById(fieldFixId, { portal_role: "gd", gd_country: gdCountry || undefined }),
+    [gdCountry],
+  );
+  const { detail, detailLoading, refetchDetail } = useFieldFixDetailById(id, fetchById);
   if (!id) return <div className="p-8 text-center text-muted-foreground font-medium">Invalid field fix.</div>;
   if (!detail && !detailLoading) return <div className="p-8 text-center text-muted-foreground font-medium">Field Fix not found.</div>;
-  if (!detail) return null;
-  return <GDFieldFixDetail fieldFix={detail} gdCountryFilter={gdCountry} onBack={onBack} onRefresh={refetchDetail} />;
+  if (!detail || detail.id !== id) return null;
+  return (
+    <GDFieldFixDetail
+      key={id}
+      fieldFix={detail}
+      gdCountryFilter={gdCountry}
+      onBack={onBack}
+      onRefresh={refetchDetail}
+    />
+  );
 }
 
 function CSApproverFieldFixDetailWrapper() {
   const { id } = useParams();
   const onBack = useFieldFixBack();
-  const [detail, setDetail] = useState<FieldFix | null>(null);
-  const [detailLoading, setDetailLoading] = useState(true);
-  const refetchDetail = useCallback(() => {
-    if (!id) return;
-    api.fieldFixes.getById(id).then((db) => setDetail(mapDbToFieldFix(db))).catch(() => setDetail(null));
-  }, [id]);
-  useEffect(() => {
-    if (!id) {
-      setDetailLoading(false);
-      return;
-    }
-    setDetailLoading(true);
-    api.fieldFixes.getById(id).then((db) => setDetail(mapDbToFieldFix(db))).catch(() => setDetail(null)).finally(() => setDetailLoading(false));
-  }, [id]);
+  const fetchById = useCallback((fieldFixId: string) => api.fieldFixes.getById(fieldFixId), []);
+  const { detail, detailLoading, refetchDetail } = useFieldFixDetailById(id, fetchById);
   if (!id) return <div className="p-8 text-center text-muted-foreground font-medium">Invalid field fix.</div>;
   if (!detail && !detailLoading) return <div className="p-8 text-center text-muted-foreground font-medium">Field Fix not found.</div>;
-  if (!detail) return null;
-  return <CSApproverFieldFixDetail fieldFix={detail} onBack={onBack} onRefresh={refetchDetail} />;
+  if (!detail || detail.id !== id) return null;
+  return <CSApproverFieldFixDetail key={id} fieldFix={detail} onBack={onBack} onRefresh={refetchDetail} />;
 }
 
 export default App;

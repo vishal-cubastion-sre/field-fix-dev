@@ -1,4 +1,5 @@
 import CountryRcMapping from '../models/CountryRcMapping.js';
+import { syncWscCountryRegionFromMapping } from '../../../services/wscCountryRegionSync.js';
 
 class CountryRcMappingService {
   async getAll(filters = {}) {
@@ -47,7 +48,9 @@ class CountryRcMappingService {
         updated_by: userId,
         is_active: true
       });
-      return await CountryRcMapping.findById(existing.id);
+      const reactivated = await CountryRcMapping.findById(existing.id);
+      await syncWscCountryRegionFromMapping(countryId);
+      return reactivated;
     }
 
     const duplicate = await CountryRcMapping.findByRcAndCountry(rcId, countryId);
@@ -62,7 +65,9 @@ class CountryRcMappingService {
         is_active: true,
         created_by: userId
       });
-      return await CountryRcMapping.findById(created.id);
+      const createdRow = await CountryRcMapping.findById(created.id);
+      await syncWscCountryRegionFromMapping(countryId);
+      return createdRow;
     } catch (error) {
       if (error.code === '23505') {
         if (error.constraint === 'uq_country_rc_mapping_country') {
@@ -103,7 +108,9 @@ class CountryRcMappingService {
         country_id: countryId,
         updated_by: userId
       });
-      return await CountryRcMapping.findById(id);
+      const updatedRow = await CountryRcMapping.findById(id);
+      await syncWscCountryRegionFromMapping(countryId);
+      return updatedRow;
     } catch (error) {
       if (error.code === '23505') {
         if (error.constraint === 'uq_country_rc_mapping_country') {
@@ -122,6 +129,7 @@ class CountryRcMappingService {
     }
 
     await CountryRcMapping.softDelete(id, userId);
+    await syncWscCountryRegionFromMapping(existing.country_id);
     return true;
   }
 }

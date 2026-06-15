@@ -13,7 +13,11 @@ export function isLegacyOthersWsc(wscCode) {
 
 export function pickOthersWscFromList(wscCodes) {
   const arr = Array.isArray(wscCodes) ? wscCodes : [];
-  const others = arr.filter((x) => x?.wsc_code && isLegacyOthersWsc(x.wsc_code));
+  const others = arr.filter(
+    (x) =>
+      x?.wsc_code &&
+      (isLegacyOthersWsc(x.wsc_code) || String(x.wsc_bucket_code || '').trim() === 'C00')
+  );
   if (others.length === 0) return null;
   return [...others].map((x) => x.wsc_code).sort()[0];
 }
@@ -27,8 +31,46 @@ export function pickWscForRegionId(wscCodes, regionId) {
 }
 
 /**
- * @param {{ countryId?: string|null, countryRegionId?: string|null }} resolvedCountry
- * @param {Array<{ wsc_code?: string, region_id?: string }>} wscCodes
+ * Match WSC row by market bucket (preferred over region when multiple WSCs share a region).
+ * @param {Array<{ wsc_code?: string, wsc_market_bucket_id?: string, wsc_bucket_code?: string }>} wscCodes
+ * @param {{ bucketId?: string|null, bucketCode?: string|null }} bucket
+ */
+export function pickWscForMarketBucket(wscCodes, bucket = {}) {
+  const arr = Array.isArray(wscCodes) ? wscCodes : [];
+  const bucketId = bucket.bucketId != null && bucket.bucketId !== '' ? String(bucket.bucketId) : null;
+  const bucketCode =
+    bucket.bucketCode != null && String(bucket.bucketCode).trim() !== ''
+      ? String(bucket.bucketCode).trim().toUpperCase()
+      : null;
+
+  if (bucketId) {
+    const hit = arr.find(
+      (w) => w?.wsc_code && w.wsc_market_bucket_id && String(w.wsc_market_bucket_id) === bucketId
+    );
+    if (hit?.wsc_code) return hit.wsc_code;
+  }
+
+  if (bucketCode) {
+    const hit = arr.find(
+      (w) =>
+        w?.wsc_code &&
+        w.wsc_bucket_code &&
+        String(w.wsc_bucket_code).trim().toUpperCase() === bucketCode
+    );
+    if (hit?.wsc_code) return hit.wsc_code;
+  }
+
+  return null;
+}
+
+/**
+ * @param {{
+ *   countryId?: string|null,
+ *   countryRegionId?: string|null,
+ *   countryMarketBucketId?: string|null,
+ *   countryMarketBucketCode?: string|null,
+ * }} resolvedCountry
+ * @param {Array<{ wsc_code?: string, region_id?: string, wsc_market_bucket_id?: string, wsc_bucket_code?: string }>} wscCodes
  * @returns {{ resolved_wsc_code: string|null, resolution_source: string, vin_region_id: string|null }}
  */
 export function resolveWscForVinSync(resolvedCountry, wscCodes) {
@@ -38,6 +80,8 @@ export function resolveWscForVinSync(resolvedCountry, wscCodes) {
 
   const countryId = resolvedCountry?.countryId ?? null;
   const countryRegionId = resolvedCountry?.countryRegionId ?? null;
+  const countryMarketBucketId = resolvedCountry?.countryMarketBucketId ?? null;
+  const countryMarketBucketCode = resolvedCountry?.countryMarketBucketCode ?? null;
 
   if (!countryId) {
     return {
@@ -47,10 +91,22 @@ export function resolveWscForVinSync(resolvedCountry, wscCodes) {
     };
   }
 
-  const matched = countryRegionId ? pickWscForRegionId(codes, countryRegionId) : null;
-  if (matched) {
+  const bucketMatched = pickWscForMarketBucket(codes, {
+    bucketId: countryMarketBucketId,
+    bucketCode: countryMarketBucketCode,
+  });
+  if (bucketMatched) {
     return {
-      resolved_wsc_code: matched,
+      resolved_wsc_code: bucketMatched,
+      resolution_source: 'upload_country_bucket',
+      vin_region_id: countryRegionId,
+    };
+  }
+
+  const regionMatched = countryRegionId ? pickWscForRegionId(codes, countryRegionId) : null;
+  if (regionMatched) {
+    return {
+      resolved_wsc_code: regionMatched,
       resolution_source: 'upload_country',
       vin_region_id: countryRegionId,
     };
@@ -75,34 +131,40 @@ export async function lookupCountryByUpload(queryFn, upload) {
     name = 'United Kingdom';
   }
 
+  const countrySelect = `
+    SELECT c.id, c.region_id, c.wsc_market_bucket_id, wb.code AS wsc_market_bucket_code
+    FROM countries c
+    LEFT JOIN wsc_market_buckets wb ON wb.id = c.wsc_market_bucket_id
+  `;
+
   if (code && !/^unknown$/i.test(code)) {
-    const r = await queryFn(
-      `SELECT c.id, c.region_id FROM countries c WHERE UPPER(TRIM(c.code)) = UPPER($1) LIMIT 1`,
-      [code]
-    );
-    if (r.rows[0]) return { id: r.rows[0].id, region_id: r.rows[0].region_id };
+    const r = await queryFn(`${countrySelect} WHERE UPPER(TRIM(c.code)) = UPPER($1) LIMIT 1`, [code]);
+    if (r.rows[0]) return mapCountryLookupRow(r.rows[0]);
   }
 
   if (name && !/^unknown$/i.test(name)) {
-    const r = await queryFn(
-      `SELECT c.id, c.region_id FROM countries c WHERE LOWER(TRIM(c.name)) = LOWER($1) LIMIT 1`,
-      [name]
-    );
-    if (r.rows[0]) return { id: r.rows[0].id, region_id: r.rows[0].region_id };
+    const r = await queryFn(`${countrySelect} WHERE LOWER(TRIM(c.name)) = LOWER($1) LIMIT 1`, [name]);
+    if (r.rows[0]) return mapCountryLookupRow(r.rows[0]);
 
-    const r2 = await queryFn(
-      `SELECT c.id, c.region_id FROM countries c WHERE LOWER(c.name) LIKE LOWER($1) LIMIT 1`,
-      [`%${name}%`]
-    );
-    if (r2.rows[0]) return { id: r2.rows[0].id, region_id: r2.rows[0].region_id };
+    const r2 = await queryFn(`${countrySelect} WHERE LOWER(c.name) LIKE LOWER($1) LIMIT 1`, [`%${name}%`]);
+    if (r2.rows[0]) return mapCountryLookupRow(r2.rows[0]);
   }
 
   return null;
 }
 
+function mapCountryLookupRow(row) {
+  return {
+    id: row.id,
+    region_id: row.region_id,
+    wsc_market_bucket_id: row.wsc_market_bucket_id ?? null,
+    wsc_market_bucket_code: row.wsc_market_bucket_code ?? null,
+  };
+}
+
 /**
  * In-memory match (caller loads `rows` once per request).
- * @param {Array<{ id: string, code?: string|null, name?: string|null, region_id?: string|null }>} rows
+ * @param {Array<{ id: string, code?: string|null, name?: string|null, region_id?: string|null, wsc_market_bucket_id?: string|null, wsc_market_bucket_code?: string|null }>} rows
  */
 export function matchCountryFromRows(rows, upload) {
   const list = Array.isArray(rows) ? rows : [];
@@ -116,14 +178,14 @@ export function matchCountryFromRows(rows, upload) {
 
   if (code && !/^UNKNOWN$/i.test(code)) {
     const hit = list.find((r) => r.code && String(r.code).trim().toUpperCase() === code);
-    if (hit) return { id: hit.id, region_id: hit.region_id };
+    if (hit) return mapCountryLookupRow(hit);
   }
   if (name && !/^UNKNOWN$/i.test(name)) {
     const nl = name.toLowerCase();
     const hit = list.find((r) => r.name && String(r.name).trim().toLowerCase() === nl);
-    if (hit) return { id: hit.id, region_id: hit.region_id };
+    if (hit) return mapCountryLookupRow(hit);
     const hit2 = list.find((r) => r.name && String(r.name).toLowerCase().includes(nl));
-    if (hit2) return { id: hit2.id, region_id: hit2.region_id };
+    if (hit2) return mapCountryLookupRow(hit2);
   }
   return null;
 }

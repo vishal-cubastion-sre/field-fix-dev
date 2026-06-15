@@ -19,7 +19,8 @@ import {
   SelectValue,
 } from "./ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
-import { Plus, Edit, Trash2, Database } from "lucide-react";
+import { Plus, Edit, Trash2, Database, FileText, Users2, Globe2 } from "lucide-react";
+import { Link } from "react-router-dom";
 import {
   Dialog,
   DialogContent,
@@ -101,6 +102,7 @@ export function MasterManagement() {
           <TabsTrigger value="master">Manage Master</TabsTrigger>
           <TabsTrigger value="mapping">Country Mapping</TabsTrigger>
           <TabsTrigger value="migration">Data Migration</TabsTrigger>
+          <TabsTrigger value="docgen">Document Generation</TabsTrigger>
         </TabsList>
 
         <TabsContent value="master" className="space-y-4">
@@ -249,6 +251,59 @@ export function MasterManagement() {
                     </Button>
                   </div>
                 </div>
+              </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="docgen" className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>Document Generation Configuration</CardTitle>
+              <p className="text-sm text-gray-500">
+                Configure templates, recipient lists and WSC market buckets used to generate field-fix documents.
+              </p>
+            </CardHeader>
+            <CardContent>
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                <Link
+                  to="/admin/templates"
+                  className="group rounded-lg border border-slate-200 bg-white p-4 transition hover:border-blue-300 hover:shadow-sm"
+                >
+                  <div className="flex items-center gap-2 text-blue-600 group-hover:text-blue-700">
+                    <FileText className="h-5 w-5" />
+                    <span className="font-semibold">Template Master</span>
+                  </div>
+                  <p className="mt-2 text-sm text-slate-600">
+                    Manage DOCX/XLSX templates per flow, document type and region. Upload, version, activate.
+                  </p>
+                </Link>
+
+                <Link
+                  to="/admin/notification-recipients"
+                  className="group rounded-lg border border-slate-200 bg-white p-4 transition hover:border-emerald-300 hover:shadow-sm"
+                >
+                  <div className="flex items-center gap-2 text-emerald-600 group-hover:text-emerald-700">
+                    <Users2 className="h-5 w-5" />
+                    <span className="font-semibold">Notification Recipients</span>
+                  </div>
+                  <p className="mt-2 text-sm text-slate-600">
+                    Configure CS cover-letter recipients (TO/CC/BCC) and cascade addresses per region.
+                  </p>
+                </Link>
+
+                <Link
+                  to="/admin/wsc-buckets"
+                  className="group rounded-lg border border-slate-200 bg-white p-4 transition hover:border-amber-300 hover:shadow-sm"
+                >
+                  <div className="flex items-center gap-2 text-amber-600 group-hover:text-amber-700">
+                    <Globe2 className="h-5 w-5" />
+                    <span className="font-semibold">WSC Market Buckets</span>
+                  </div>
+                  <p className="mt-2 text-sm text-slate-600">
+                    Group countries into WSC buckets for QM work-order generation.
+                  </p>
+                </Link>
               </div>
             </CardContent>
           </Card>

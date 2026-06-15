@@ -25,6 +25,7 @@ import "../FieldFixList.css";
 import { PageHeader, PagePanel } from "../layout";
 import { formatFieldFixListStatusForRow } from "../../utils/fieldFixListI18n";
 import { FieldFixListDataGrid } from "../field-fix/FieldFixListDataGrid";
+import { buildFieldFixListColumnFilterBundle } from "../field-fix/fieldFixListColumnFilterBundle";
 type TabItem = {
   id: string;
   label: string;
@@ -43,13 +44,15 @@ export function CSHQFieldFixList({ viewType, onViewDetail, listQuery }: FieldFix
     currentPage,
     totalPages,
     endIndex,
-    loading,
     tabCounts,
     searchQuery,
     setSearchQuery,
     setPage,
     exportCsv,
+    clearAllFilters,
   } = listQuery;
+
+  const columnFilterBundle = buildFieldFixListColumnFilterBundle(listQuery);
 
   const tabs: TabItem[] = useMemo(
     () =>
@@ -152,8 +155,6 @@ export function CSHQFieldFixList({ viewType, onViewDetail, listQuery }: FieldFix
 
   const listGridLayout = viewType === "cshq-released" || viewType === "cshq-hold" ? "wide" : "compact";
 
-  if (loading && items.length === 0) return null;
-
   return (
     <div className="manage-users-container">
       <PagePanel className="user-management-wrapper">
@@ -207,14 +208,7 @@ export function CSHQFieldFixList({ viewType, onViewDetail, listQuery }: FieldFix
             <button type="button" className="field-fix-icon-button" aria-label={t("fieldFix.listFilterAria")}>
               <Filter className="h-4 w-4" />
             </button>
-            <button
-              type="button"
-              className="clear-button"
-              onClick={() => {
-                setSearchQuery("");
-                setPage(1);
-              }}
-            >
+            <button type="button" className="clear-button" onClick={clearAllFilters}>
               {t("dashboard.clear")}
             </button>
             <button type="button" className="field-fix-export-button" onClick={() => void exportCsv()}>
@@ -230,6 +224,7 @@ export function CSHQFieldFixList({ viewType, onViewDetail, listQuery }: FieldFix
           onViewDetail={onViewDetail}
           getStatusBadgeVariant={getStatusBadgeVariant}
           getStatusLabel={getStatusLabel}
+          columnFilterBundle={columnFilterBundle}
         />
 
         <Pagination

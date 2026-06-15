@@ -18,6 +18,12 @@ export function elapsedMonths(date) {
   return String(Math.floor(days / 30));
 }
 
+/** Strip whitespace so legacy spaced part numbers match D2S Material values. */
+export function normalizeKitPartNumber(value) {
+  if (value == null || value === '') return '';
+  return String(value).trim().replace(/\s+/g, '');
+}
+
 function safeParseParts(partsJson) {
   if (!partsJson) return [];
   if (Array.isArray(partsJson)) return partsJson;

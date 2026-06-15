@@ -1,4 +1,5 @@
 import { FieldFixService } from '../services/FieldFixService.js';
+import { parseCommaSeparatedQueryString } from '../utils/queryParams.js';
 
 const FIELD_MAPPING = {
   // Europe Fields (ASCENT)
@@ -34,14 +35,9 @@ export class AscentController {
     try {
       const fieldFixes = await FieldFixService.getAscentFieldFixes();
       
-      let requestedFields = [];
-      if (req.query.fields) {
-         requestedFields = req.query.fields.split(',').map(f => f.trim()).filter(Boolean);
-      }
-      
-      if (requestedFields.length === 0) {
-         requestedFields = DEFAULT_FIELDS;
-      }
+      let requestedFields =
+        parseCommaSeparatedQueryString(req.query.fields, { itemMaxLen: 128, maxItems: 32 }) ??
+        DEFAULT_FIELDS;
 
       const formattedData = fieldFixes.map(ff => {
          const obj = {};

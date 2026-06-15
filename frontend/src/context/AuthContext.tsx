@@ -3,10 +3,10 @@ import i18n from '../i18n';
 import { api } from '../lib/api';
 import {
   authService,
-  isSsoEnabled,
   trySsoSession,
   type AuthSessionResult,
 } from '../modules/user-management/services/authService';
+import { authEntryBrowserPath, isSsoEnabled } from '../lib/authEntry';
 import { hasPermission as checkPermission } from '../modules/user-management/utils/permissions';
 
 const SUPPORTED_UI_LANG = ['en', 'de', 'es', 'it', 'fr'] as const;
@@ -176,9 +176,11 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       const storedUser = localStorage.getItem('user');
       const storedPermissions = localStorage.getItem('permissions');
 
+      let hasCachedPermissions = false;
       if (storedPermissions) {
         try {
           setPermissions(JSON.parse(storedPermissions));
+          hasCachedPermissions = true;
         } catch {
           localStorage.removeItem('permissions');
         }
@@ -198,6 +200,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
           localStorage.setItem('language', lng);
           void i18n.changeLanguage(lng);
 
+          let roleCode: string | null = null;
           if (parsedUser.roles) {
             const roGdRoles = parsedUser.roles.filter((r: any) =>
               SWITCHABLE_PORTAL_CODES.includes(r.code)
@@ -210,12 +213,17 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
                   : pickDefaultRoGdCode(roGdRoles) ?? roGdRoles[0].code;
               setSelectedRole(defaultRole);
               localStorage.setItem('selectedRole', defaultRole);
-              await loadPermissions(defaultRole);
-            } else {
-              await loadPermissions();
+              roleCode = defaultRole;
             }
+          }
+
+          if (hasCachedPermissions) {
+            // Unblock the UI immediately using cached permissions; refresh in background
+            setLoading(false);
+            void loadPermissions(roleCode);
+            return;
           } else {
-            await loadPermissions();
+            await loadPermissions(roleCode);
           }
         } catch (error) {
           console.error('Error parsing stored user:', error);
@@ -343,12 +351,13 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     void i18n.changeLanguage('en');
 
     const pathPrefix = (import.meta.env.BASE_URL || '/').replace(/\/$/, '');
-    const loginUrl = `${window.location.origin}${pathPrefix}/login`;
     if (isSsoEnabled()) {
-      const signOut = `${pathPrefix}/oauth2/sign_out?rd=${encodeURIComponent(loginUrl)}`;
+      // /login is the OIDC callback in nginx — redirect to app root so the SPA can show login client-side.
+      const postLogoutUrl = `${window.location.origin}${pathPrefix}/`;
+      const signOut = `${pathPrefix}/oauth2/sign_out?rd=${encodeURIComponent(postLogoutUrl)}`;
       window.location.assign(signOut);
     } else {
-      window.location.assign(loginUrl);
+      window.location.assign(authEntryBrowserPath());
     }
   };
 

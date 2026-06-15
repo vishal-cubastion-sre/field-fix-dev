@@ -22,8 +22,13 @@ import {
 import { FieldFixDocumentModel } from '../models/FieldFixDocumentModel.js';
 import { FieldFixModel } from '../models/FieldFixModel.js';
 import { sendCampaignReleaseEmails } from './campaignNotificationEmail.js';
+import {
+  sendCampaignFieldFixNotification,
+  FIELD_FIX_CAMPAIGN_EMT_TYPES,
+} from './FieldFixEmailService.js';
 import { createLogger, azureErrorMeta } from '../utils/logger.js';
 import { parseExternalEmailList, findUsersByNormalizedEmails } from '../utils/manualEmailRecipients.js';
+import { parseUuid } from '../utils/uuid.js';
 
 const log = createLogger('CampaignNotificationService');
 
@@ -175,15 +180,19 @@ export class CampaignNotificationService {
    * Copy Field Fix blob documents onto a campaign notification (after create).
    */
   static async copyFieldFixDocumentsToNotification(notificationId, fieldFixId, userId, _opts = {}) {
+    const safeFieldFixId = parseUuid(fieldFixId);
+    if (!safeFieldFixId) {
+      throw new Error('Invalid field fix id');
+    }
     if (!isNotificationBlobConfigured() || !isAzureBlobConfigured()) {
       log.error('Cannot copy field fix documents — notification blob storage not configured', {
         notificationId,
-        fieldFixId,
+        fieldFixId: safeFieldFixId,
         storageMode: isNotificationBlobConfigured() ? 'azureBlob' : 'unconfigured',
       });
       return;
     }
-    const docs = await FieldFixDocumentModel.listByFieldFixId(fieldFixId);
+    const docs = await FieldFixDocumentModel.listByFieldFixId(safeFieldFixId);
     const container = getFieldFixContainerName();
     const master = await NotificationMasterModel.findById(notificationId);
     if (!master || master.notification_type === 'Broadcast') return;
@@ -272,10 +281,14 @@ export class CampaignNotificationService {
    * Merge field fix VIN rows onto a notification (deduped by VIN; existing rows win).
    */
   static async copyFieldFixVinsToNotification(notificationId, fieldFixId, _opts = {}) {
+    const safeFieldFixId = parseUuid(fieldFixId);
+    if (!safeFieldFixId) {
+      throw new Error('Invalid field fix id');
+    }
     const master = await NotificationMasterModel.findById(notificationId);
     if (!master || master.notification_type === 'Broadcast') return;
 
-    const ffVins = await FieldFixModel.getVins(fieldFixId);
+    const ffVins = await FieldFixModel.getVins(safeFieldFixId);
     if (!ffVins.length) return;
 
     const mapped = ffVins
@@ -536,6 +549,30 @@ export class CampaignNotificationService {
     return { notification: updated, targetCount: userIds.length };
   }
 
+  static async _dispatchReleaseEmails(notification, updated, userIds, opts = {}) {
+    const master = updated || notification;
+    const fieldFixId = master?.field_fix_id;
+    const useEmt =
+      fieldFixId != null &&
+      FIELD_FIX_CAMPAIGN_EMT_TYPES.has(String(master.notification_type || ''));
+    if (useEmt) {
+      const ff = await FieldFixModel.findById(fieldFixId);
+      if (ff) {
+        sendCampaignFieldFixNotification(updated, ff, opts.emtEvent, {
+          regionNames: opts.regionNames,
+          countryNames: opts.countryNames,
+        });
+        return;
+      }
+    }
+    void sendCampaignReleaseEmails(updated, userIds, opts.campaignEmailOpts || {}).catch((e) =>
+      log.error(`${opts.logLabel || 'release'} email failed`, {
+        err: e,
+        notificationId: updated.notification_id,
+      })
+    );
+  }
+
   // CS releases notification to RC users in selected regions.
   // Field Fix–origin drafts (pending_with CS) may call this directly: promote to released_to_cs
   // without fan-out to all CS users, then perform the normal RC release.
@@ -609,9 +646,11 @@ export class CampaignNotificationService {
       level: 'rc',
     });
 
-    void sendCampaignReleaseEmails(updated, userIds, {}).catch((e) =>
-      log.error('releaseToRC email failed', { err: e, notificationId: updated.notification_id })
-    );
+    await CampaignNotificationService._dispatchReleaseEmails(notification, updated, userIds, {
+      emtEvent: 'campaign_cs_to_rc',
+      regionNames: regions,
+      logLabel: 'releaseToRC',
+    });
 
     return { notification: updated, targetCount: userIds.length };
   }
@@ -888,13 +927,16 @@ export class CampaignNotificationService {
       });
     }
 
-    void sendCampaignReleaseEmails(updated, userIds, {
-      gdReleaseCountryNames: newCountries.length > 0 ? newCountries : null,
-      externalEmailsLower: extNorm,
-      emailByLower: emailMap,
-    }).catch((e) =>
-      log.error('releaseToGD email failed', { err: e, notificationId: updated.notification_id })
-    );
+    await CampaignNotificationService._dispatchReleaseEmails(notification, updated, userIds, {
+      emtEvent: 'campaign_rc_to_gd',
+      countryNames: newCountries.length > 0 ? newCountries : null,
+      logLabel: 'releaseToGD',
+      campaignEmailOpts: {
+        gdReleaseCountryNames: newCountries.length > 0 ? newCountries : null,
+        externalEmailsLower: extNorm,
+        emailByLower: emailMap,
+      },
+    });
 
     return {
       notification: updated,

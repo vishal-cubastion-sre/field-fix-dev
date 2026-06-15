@@ -20,11 +20,13 @@ import {
 } from '../ui/table';
 import { groupPartsIntoKitGroups } from '../field-fix/groupPartsIntoKitGroups';
 import { cn } from '../ui/utils';
+import { useFieldFixPartDescriptions } from '../../../hooks/useFieldFixPartDescriptions';
 
 interface KitPartsPreviewDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   fieldFixId: string | null;
+  cftNumber?: string | null;
   fieldFixLabel?: string;
   fallbackPartNumbers?: string[];
 }
@@ -33,6 +35,7 @@ export function KitPartsPreviewDialog({
   open,
   onOpenChange,
   fieldFixId,
+  cftNumber,
   fieldFixLabel,
   fallbackPartNumbers = [],
 }: KitPartsPreviewDialogProps) {
@@ -41,6 +44,7 @@ export function KitPartsPreviewDialog({
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [expandedRows, setExpandedRows] = useState<Set<string>>(new Set());
+  const { resolveDescription } = useFieldFixPartDescriptions(cftNumber);
 
   useEffect(() => {
     if (!open || !fieldFixId) return;
@@ -71,14 +75,14 @@ export function KitPartsPreviewDialog({
     return kitGroups.filter(
       (g) =>
         g.kit.part_number.toLowerCase().includes(q) ||
-        (g.kit.description || '').toLowerCase().includes(q) ||
+        resolveDescription(g.kit).toLowerCase().includes(q) ||
         g.children.some(
           (c) =>
             c.part_number.toLowerCase().includes(q) ||
-            (c.description || '').toLowerCase().includes(q),
+            resolveDescription(c).toLowerCase().includes(q),
         ),
     );
-  }, [kitGroups, search]);
+  }, [kitGroups, search, resolveDescription]);
 
   const toggleRow = (id: string) => {
     setExpandedRows((prev) => {
@@ -218,7 +222,7 @@ export function KitPartsPreviewDialog({
                             {group.kit.part_number}
                           </TableCell>
                           <TableCell className="text-xs text-slate-700">
-                            {group.kit.description || '—'}
+                            {resolveDescription(group.kit)}
                           </TableCell>
                           <TableCell className="text-xs tabular-nums text-slate-700">
                             {group.kit.quantity_per_vin ?? 1}
@@ -251,7 +255,7 @@ export function KitPartsPreviewDialog({
                                 {child.part_number}
                               </TableCell>
                               <TableCell className="text-xs text-slate-600">
-                                {child.description || '—'}
+                                {resolveDescription(child)}
                               </TableCell>
                               <TableCell className="text-xs tabular-nums text-slate-600">
                                 {child.quantity_per_vin ?? 1}

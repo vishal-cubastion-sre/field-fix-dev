@@ -4,7 +4,8 @@ import { useTranslation } from "react-i18next";
 import DOMPurify from "dompurify";
 import { ArrowLeft, Download } from "lucide-react";
 import { format, parseISO } from "date-fns";
-import { api, API_URL, type CampaignNotificationDetail } from "../../../lib/api";
+import { api, type CampaignNotificationDetail } from "../../../lib/api";
+import { parsePositiveIntId } from "../../../utils/parseRouteId";
 import type { UserRole } from "../../App";
 import CascadeTimeline from "../../../modules/notifications/components/CascadeTimeline";
 import NotificationContentLocaleViewer from "../../../modules/notifications/components/NotificationContentLocaleViewer";
@@ -52,12 +53,16 @@ export function FieldFixNotificationDetail({
   const [detail, setDetail] = useState<CampaignNotificationDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-
-  const numericId = parseInt(notificationId, 10);
-  const effectiveNotificationId = String(notificationId);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+  const numericId = parsePositiveIntId(notificationId);
 
   const loadDetail = useCallback(async () => {
-    if (!Number.isFinite(numericId)) return;
+    if (numericId == null) {
+      setError(t("notifications.detail.notFound"));
+      setDetail(null);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const data = await api.campaignNotifications.getById(numericId, {
@@ -84,14 +89,27 @@ export function FieldFixNotificationDetail({
     return String(fid) !== String(fieldFixId);
   }, [detail, fieldFixId]);
 
-  const getDocumentUrl = (docId: number) => {
-    const token = localStorage.getItem("token");
-    return `${API_URL}/api/campaign-notifications/${effectiveNotificationId}/documents/${docId}/download?token=${token}`;
+  const handleDownloadDocument = async (docId: number, fileName: string) => {
+    if (numericId == null || !Number.isFinite(docId)) return;
+    try {
+      setDownloadError(null);
+      await api.campaignNotifications.downloadDocumentToFile(numericId, docId, fileName);
+    } catch (e: unknown) {
+      setDownloadError(e instanceof Error ? e.message : t("notifications.detail.loadFailed"));
+    }
   };
 
-  const getVinListDownloadUrl = () => {
-    const token = localStorage.getItem("token");
-    return `${API_URL}/api/campaign-notifications/${effectiveNotificationId}/vin-list/download?token=${token}`;
+  const handleDownloadVinList = async () => {
+    if (numericId == null) return;
+    try {
+      setDownloadError(null);
+      await api.campaignNotifications.downloadVinListToFile(
+        numericId,
+        detail?.vin_list_file_name || undefined,
+      );
+    } catch (e: unknown) {
+      setDownloadError(e instanceof Error ? e.message : t("notifications.detail.loadFailed"));
+    }
   };
 
   if (loading) return null;
@@ -142,6 +160,11 @@ export function FieldFixNotificationDetail({
       </div>
 
       <div className="notification-list-card p-4 sm:p-6">
+        {downloadError && (
+          <p className="notification-detail-error mb-3" role="alert">
+            {downloadError}
+          </p>
+        )}
         <header className="notification-detail-header mb-4 border-b border-gray-100 pb-4">
           <div className="notification-detail-header-main">
             <div className="notification-detail-title-block">
@@ -249,7 +272,7 @@ export function FieldFixNotificationDetail({
               </section>
             )}
 
-            {hasDocuments && (
+            {hasDocuments && numericId != null && (
               <section className="notification-detail-panel">
                 <h2 className="notification-detail-section-title">
                   {t("notifications.detail.documentsTitle", { count: detail.documents!.length })}
@@ -261,16 +284,14 @@ export function FieldFixNotificationDetail({
                         {doc.file_name}
                       </span>
                       <div className="notification-detail-doc-actions">
-                        <a
-                          href={getDocumentUrl(doc.document_id)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          download
+                        <button
+                          type="button"
                           className="notification-detail-doc-icon-btn"
+                          onClick={() => void handleDownloadDocument(doc.document_id, doc.file_name)}
                           aria-label={t("notifications.common.download")}
                         >
                           <Download size={18} aria-hidden />
-                        </a>
+                        </button>
                       </div>
                     </li>
                   ))}
@@ -289,18 +310,16 @@ export function FieldFixNotificationDetail({
                 count: detail.vins?.length ?? detail.vin_count ?? 0,
               })}
             </h2>
-            {detail.vin_list_file_path && (
+            {detail.vin_list_file_path && numericId != null && (
               <div className="notification-detail-doc-actions">
-                <a
-                  href={getVinListDownloadUrl()}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  download={detail.vin_list_file_name || undefined}
+                <button
+                  type="button"
                   className="notification-detail-doc-icon-btn"
+                  onClick={() => void handleDownloadVinList()}
                   aria-label={t("notifications.detail.downloadVinListFile")}
                 >
                   <Download size={18} aria-hidden />
-                </a>
+                </button>
                 <span className="notification-detail-vin-file-name" title={detail.vin_list_file_name || undefined}>
                   {detail.vin_list_file_name || t("notifications.detail.vinListExcel")}
                 </span>

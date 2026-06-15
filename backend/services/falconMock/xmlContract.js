@@ -90,11 +90,44 @@ export function parseXmlOrThrow(xmlText) {
       throw e;
     }
     return obj;
-  } catch (err) {
-    const e = new Error(`XML parsing error: ${err?.message || String(err)}`);
+  } catch {
+    const e = new Error('Invalid XML payload');
     e.code = 'PARSE_ERROR';
     throw e;
   }
+}
+
+/** Contract validation messages safe to return to FALCON mock clients. */
+const FALCON_CLIENT_VALIDATION_MESSAGES = new Set([
+  'Task cannot be null.',
+  'LogicalId cannot be null.',
+  'ReferenceId cannot be null.',
+  'InterfaceNumber cannot be null.',
+  'CreationDateTime cannot be null.',
+  'Wsccode cannot be null.',
+  'VIN cannot be null.',
+  'Empty XML payload',
+  'Invalid XML payload',
+]);
+
+/**
+ * Map an internal error to a client-safe code + message (no stack/parser leaks).
+ * @param {Error & { code?: string }} err
+ * @returns {{ code: string, message: string }}
+ */
+export function toSafeFalconClientError(err) {
+  const code = err?.code === 'VALIDATION_ERROR' || err?.code === 'PARSE_ERROR' ? err.code : 'ERROR';
+  if (code === 'VALIDATION_ERROR') {
+    const msg = typeof err?.message === 'string' ? err.message.trim() : '';
+    if (FALCON_CLIENT_VALIDATION_MESSAGES.has(msg)) {
+      return { code, message: msg };
+    }
+    return { code, message: 'Request validation failed.' };
+  }
+  if (code === 'PARSE_ERROR') {
+    return { code, message: 'Invalid XML payload.' };
+  }
+  return { code: 'ERROR', message: 'Request failed.' };
 }
 
 function requireField(label, value, errorMessage) {

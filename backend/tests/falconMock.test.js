@@ -5,8 +5,12 @@ import {
   parseXmlOrThrow,
   parseVinListRequest,
   buildErrorXml,
+  toSafeFalconClientError,
 } from '../services/falconMock/xmlContract.js';
-import { buildFieldFixPortalBatchCsv } from '../services/falconMock/sampleData.js';
+import {
+  buildFieldFixPortalBatchCsv,
+  buildFalconWorkOrderCosts,
+} from '../services/falconMock/sampleData.js';
 
 test('parseVinListRequest validates required fields', () => {
   const xml = `
@@ -35,6 +39,29 @@ test('parseVinListRequest validates required fields', () => {
   assert.equal(parsed.vins.length, 2);
 });
 
+test('toSafeFalconClientError hides internal parse details', () => {
+  const internal = new Error('XML parsing error: Unexpected token < at line 1');
+  internal.code = 'PARSE_ERROR';
+  const safe = toSafeFalconClientError(internal);
+  assert.equal(safe.code, 'PARSE_ERROR');
+  assert.equal(safe.message, 'Invalid XML payload.');
+  assert.ok(!safe.message.includes('Unexpected token'));
+});
+
+test('toSafeFalconClientError allowlists contract validation messages', () => {
+  const e = new Error('Task cannot be null.');
+  e.code = 'VALIDATION_ERROR';
+  const safe = toSafeFalconClientError(e);
+  assert.equal(safe.message, 'Task cannot be null.');
+});
+
+test('toSafeFalconClientError replaces unknown validation text', () => {
+  const e = new Error('column users.password does not exist');
+  e.code = 'VALIDATION_ERROR';
+  const safe = toSafeFalconClientError(e);
+  assert.equal(safe.message, 'Request validation failed.');
+});
+
 test('buildErrorXml returns deterministic xml wrapper', () => {
   const xml = buildErrorXml({
     interfaceNumber: 'FALCON-FFP-VinList',
@@ -46,6 +73,14 @@ test('buildErrorXml returns deterministic xml wrapper', () => {
   assert.match(xml, /<InterfaceNumber>FALCON-FFP-VinList<\/InterfaceNumber>/);
   assert.match(xml, /<ReferenceId>REQ-1<\/ReferenceId>/);
   assert.match(xml, /<Code>VALIDATION_ERROR<\/Code>/);
+});
+
+test('buildFalconWorkOrderCosts is deterministic for the same work order', () => {
+  const wo = [{ work_order_number: 'C01234567', vin: 'MEC2412BBGP027174' }];
+  const a = buildFalconWorkOrderCosts(wo);
+  const b = buildFalconWorkOrderCosts(wo);
+  assert.deepEqual(a, b);
+  assert.ok(a[0].cost_part_jpy > 0);
 });
 
 test('FieldFixPortal batch CSV has required header columns', () => {

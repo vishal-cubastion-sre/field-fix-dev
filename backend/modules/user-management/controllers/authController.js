@@ -4,10 +4,12 @@ import { validationResult } from 'express-validator';
 class AuthController {
   async ssoSession(req, res) {
     try {
-      const email =
-        req.headers['x-auth-request-email'] ||
-        req.headers['x-auth-request-preferred-username'];
-      const result = await authService.createSessionFromTrustedSsoHeaders(email);
+      const result = await authService.createSessionFromTrustedSsoHeaders({
+        emailFromHeader:
+          req.headers['x-auth-request-email'] ||
+          req.headers['x-auth-request-preferred-username'],
+        userFromHeader: req.headers['x-auth-request-user'],
+      });
       res.json(result);
     } catch (error) {
       res.status(401).json({ error: error.message });

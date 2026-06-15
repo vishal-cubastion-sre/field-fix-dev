@@ -6,6 +6,113 @@ function likePattern(q) {
   return `%${String(q || '').trim()}%`;
 }
 
+/** Parse comma-separated or legacy single UUID filter values. */
+export function parseUuidIdList(filters, pluralKey, singularKey) {
+  const raw = filters?.[pluralKey];
+  if (typeof raw === 'string' && raw.trim()) {
+    return raw.split(',').map((s) => s.trim()).filter(Boolean);
+  }
+  if (Array.isArray(raw)) {
+    return raw.map((s) => String(s || '').trim()).filter(Boolean);
+  }
+  const single = filters?.[singularKey];
+  if (single != null && String(single).trim() !== '') {
+    return [String(single).trim()];
+  }
+  return [];
+}
+
+function bindListFilter(add, sql, values) {
+  if (!values?.length) return;
+  if (values.length === 1) {
+    add(sql.single, values[0]);
+  } else {
+    add(sql.multi, values);
+  }
+}
+
+/** Field-fix list: match header region or any VIN effective region. */
+export function applyFieldFixRegionFilter(add, regionIds) {
+  bindListFilter(
+    add,
+    {
+      single: `(
+        ff.region_id = $X::uuid
+        OR EXISTS (
+          SELECT 1 FROM field_fix_vins fv
+          LEFT JOIN vins vm_vin ON UPPER(TRIM(vm_vin.vin)) = UPPER(TRIM(fv.vin))
+          LEFT JOIN countries c_vin ON c_vin.id = COALESCE(fv.country_id, vm_vin.country_id)
+          WHERE fv.field_fix_id = ff.id
+            AND COALESCE(fv.vin_region_id, c_vin.region_id) = $X::uuid
+        )
+      )`,
+      multi: `(
+        ff.region_id = ANY($X::uuid[])
+        OR EXISTS (
+          SELECT 1 FROM field_fix_vins fv
+          LEFT JOIN vins vm_vin ON UPPER(TRIM(vm_vin.vin)) = UPPER(TRIM(fv.vin))
+          LEFT JOIN countries c_vin ON c_vin.id = COALESCE(fv.country_id, vm_vin.country_id)
+          WHERE fv.field_fix_id = ff.id
+            AND COALESCE(fv.vin_region_id, c_vin.region_id) = ANY($X::uuid[])
+        )
+      )`,
+    },
+    regionIds,
+  );
+}
+
+/** Field-fix list: match header country or any VIN effective country. */
+export function applyFieldFixCountryFilter(add, countryIds) {
+  bindListFilter(
+    add,
+    {
+      single: `(
+        ff.country_id = $X::uuid
+        OR EXISTS (
+          SELECT 1 FROM field_fix_vins fv
+          LEFT JOIN vins vm_vin ON UPPER(TRIM(vm_vin.vin)) = UPPER(TRIM(fv.vin))
+          WHERE fv.field_fix_id = ff.id
+            AND COALESCE(fv.country_id, vm_vin.country_id, ff.country_id) = $X::uuid
+        )
+      )`,
+      multi: `(
+        ff.country_id = ANY($X::uuid[])
+        OR EXISTS (
+          SELECT 1 FROM field_fix_vins fv
+          LEFT JOIN vins vm_vin ON UPPER(TRIM(vm_vin.vin)) = UPPER(TRIM(fv.vin))
+          WHERE fv.field_fix_id = ff.id
+            AND COALESCE(fv.country_id, vm_vin.country_id, ff.country_id) = ANY($X::uuid[])
+        )
+      )`,
+    },
+    countryIds,
+  );
+}
+
+/** VIN-level search: effective region on the VIN row. */
+export function applyVinRegionFilter(add, regionIds) {
+  bindListFilter(
+    add,
+    {
+      single: `COALESCE(fv.vin_region_id, c.region_id) = $X::uuid`,
+      multi: `COALESCE(fv.vin_region_id, c.region_id) = ANY($X::uuid[])`,
+    },
+    regionIds,
+  );
+}
+
+/** VIN-level search: effective country on the VIN row. */
+export function applyVinCountryFilter(add, countryIds) {
+  bindListFilter(
+    add,
+    {
+      single: `COALESCE(fv.country_id, vm.country_id, ff.country_id) = $X::uuid`,
+      multi: `COALESCE(fv.country_id, vm.country_id, ff.country_id) = ANY($X::uuid[])`,
+    },
+    countryIds,
+  );
+}
+
 function normalizeScope(scope) {
   const s = String(scope || 'all').trim().toLowerCase();
   if (!s) return 'all';
@@ -365,8 +472,8 @@ export class SearchModel {
         add(`ff.campaign_type = ANY($X::text[])`, typeList);
       }
     }
-    if (filters?.region_id) add(`ff.region_id = $X::uuid`, String(filters.region_id));
-    if (filters?.country_id) add(`ff.country_id = $X::uuid`, String(filters.country_id));
+    applyFieldFixRegionFilter(add, parseUuidIdList(filters, 'region_ids', 'region_id'));
+    applyFieldFixCountryFilter(add, parseUuidIdList(filters, 'country_ids', 'country_id'));
     if (filters?.vehicle_model_id) add(`ff.vehicle_model_id = $X::uuid`, String(filters.vehicle_model_id));
     if (filters?.release_date_from) add(`ff.qm_release_date >= $X::date`, String(filters.release_date_from));
     if (filters?.release_date_to) add(`ff.qm_release_date <= $X::date`, String(filters.release_date_to));
@@ -384,6 +491,13 @@ export class SearchModel {
 
     const rowsRes = await query(
       `
+      WITH page_ids AS MATERIALIZED (
+        SELECT ff.id, ff.updated_at
+        FROM field_fixes ff
+        ${where}
+        ORDER BY ff.updated_at DESC
+        LIMIT $${pc} OFFSET $${pc + 1}
+      )
       SELECT
         ff.id,
         ff.wsc_code,
@@ -420,7 +534,8 @@ export class SearchModel {
          WHERE fv.field_fix_id = ff.id) AS vin_regions,
         (SELECT ARRAY_AGG(DISTINCT fp.part_number) FILTER (WHERE fp.part_number IS NOT NULL)
          FROM field_fix_parts fp WHERE fp.field_fix_id = ff.id) AS part_numbers
-      FROM field_fixes ff
+      FROM page_ids p
+      JOIN field_fixes ff ON ff.id = p.id
       LEFT JOIN regions r ON ff.region_id = r.id
       LEFT JOIN countries c ON ff.country_id = c.id
       LEFT JOIN LATERAL (
@@ -437,9 +552,7 @@ export class SearchModel {
         ) scoped_regions
       ) vin_regions ON TRUE
       LEFT JOIN vehicle_models vm ON ff.vehicle_model_id = vm.id
-      ${where}
-      ORDER BY ff.updated_at DESC
-      LIMIT $${pc} OFFSET $${pc + 1}
+      ORDER BY p.updated_at DESC
       `,
       [...params, ps, offset],
     );
@@ -472,6 +585,7 @@ export class SearchModel {
     pageSize = 10,
     filters: rawFilters = {},
     rcRegionIds = null,
+    rcRegionCenterNames = null,
     gdCountryLabels = null,
   }) {
     const filters = sanitizeSearchFilters(rawFilters);
@@ -505,7 +619,33 @@ export class SearchModel {
     if (queryText) {
       add(`fv.vin ILIKE $X`, likePattern(queryText));
     }
-    if (Array.isArray(rcRegionIds) && rcRegionIds.length > 0) {
+    const rcCenterNames = (Array.isArray(rcRegionCenterNames) ? rcRegionCenterNames : [])
+      .map((n) => String(n || '').trim().toLowerCase())
+      .filter(Boolean);
+    if (rcCenterNames.length > 0) {
+      // Scope by countries mapped to the RC region center (APAC, etc.), not commercial region_id alone.
+      add(
+        `EXISTS (
+          SELECT 1
+          FROM gd_regioncenter grc
+          INNER JOIN country_rc_mapping crm ON crm.rc_id = grc.regioncenter_id
+            AND (crm.is_active IS NULL OR crm.is_active = true)
+          INNER JOIN gd_countries gdc ON gdc.country_id = crm.country_id
+          INNER JOIN countries c_rc ON LOWER(TRIM(c_rc.name)) = LOWER(TRIM(gdc.country_name))
+          WHERE (grc.is_active IS NULL OR grc.is_active = true)
+            AND (
+              LOWER(TRIM(grc.regioncenter_name)) = ANY($X::text[])
+              OR LOWER(TRIM(grc.regioncenter_code)) = ANY($X::text[])
+            )
+            AND (
+              c_rc.id = COALESCE(fv.country_id, vm.country_id, ff.country_id)
+              OR LOWER(TRIM(COALESCE(fv.country_name_raw, ''))) = LOWER(TRIM(gdc.country_name))
+              OR LOWER(TRIM(COALESCE(fv.country_code_raw, ''))) = LOWER(TRIM(gdc.country_code))
+            )
+        )`,
+        rcCenterNames,
+      );
+    } else if (Array.isArray(rcRegionIds) && rcRegionIds.length > 0) {
       // RC should only see VIN rows in its effective region scope.
       add(`COALESCE(fv.vin_region_id, c.region_id) = ANY($X::uuid[])`, rcRegionIds);
     }
@@ -532,8 +672,8 @@ export class SearchModel {
         add(`ff.campaign_type = ANY($X::text[])`, typeList);
       }
     }
-    if (filters?.region_id) add(`ff.region_id = $X::uuid`, String(filters.region_id));
-    if (filters?.country_id) add(`ff.country_id = $X::uuid`, String(filters.country_id));
+    applyVinRegionFilter(add, parseUuidIdList(filters, 'region_ids', 'region_id'));
+    applyVinCountryFilter(add, parseUuidIdList(filters, 'country_ids', 'country_id'));
     if (filters?.vehicle_model_id) add(`ff.vehicle_model_id = $X::uuid`, String(filters.vehicle_model_id));
     if (filters?.release_date_from) add(`ff.qm_release_date >= $X::date`, String(filters.release_date_from));
     if (filters?.release_date_to) add(`ff.qm_release_date <= $X::date`, String(filters.release_date_to));
@@ -543,12 +683,18 @@ export class SearchModel {
 
     const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
 
+    const vinFromJoin = `
+      FROM field_fixes ff
+      JOIN field_fix_vins fv ON fv.field_fix_id = ff.id
+      LEFT JOIN vins vm ON UPPER(TRIM(vm.vin)) = UPPER(TRIM(fv.vin))
+      LEFT JOIN countries c ON c.id = COALESCE(fv.country_id, vm.country_id, ff.country_id)
+      LEFT JOIN regions r ON r.id = COALESCE(fv.vin_region_id, c.region_id)
+    `;
+
     const totalRes = await query(
       `
       SELECT COUNT(*)::int AS c
-      FROM field_fixes ff
-      JOIN field_fix_vins fv ON fv.field_fix_id = ff.id
-      LEFT JOIN countries c ON c.id = COALESCE(fv.country_id, ff.country_id)
+      ${vinFromJoin}
       ${where}
       `,
       params,
@@ -557,6 +703,13 @@ export class SearchModel {
 
     const rowsRes = await query(
       `
+      WITH page_rows AS MATERIALIZED (
+        SELECT fv.id AS fv_id, ff.updated_at, fv.vin
+        ${vinFromJoin}
+        ${where}
+        ORDER BY ff.updated_at DESC, fv.vin ASC
+        LIMIT $${pc} OFFSET $${pc + 1}
+      )
       SELECT
         fv.id                                                 AS id,
         fv.vin                                                AS vin,
@@ -573,13 +726,13 @@ export class SearchModel {
         COALESCE(c.name, fv.country_name_raw)                 AS country_name,
         fv.status                                             AS status,
         fv.completion_date                                    AS completion_date
-      FROM field_fixes ff
-      JOIN field_fix_vins fv ON fv.field_fix_id = ff.id
-      LEFT JOIN countries c ON c.id = COALESCE(fv.country_id, ff.country_id)
-      LEFT JOIN regions   r ON r.id = COALESCE(fv.vin_region_id, c.region_id)
-      ${where}
-      ORDER BY ff.updated_at DESC, fv.vin ASC
-      LIMIT $${pc} OFFSET $${pc + 1}
+      FROM page_rows pr
+      JOIN field_fix_vins fv ON fv.id = pr.fv_id
+      JOIN field_fixes ff ON ff.id = fv.field_fix_id
+      LEFT JOIN vins vm ON UPPER(TRIM(vm.vin)) = UPPER(TRIM(fv.vin))
+      LEFT JOIN countries c ON c.id = COALESCE(fv.country_id, vm.country_id, ff.country_id)
+      LEFT JOIN regions r ON r.id = COALESCE(fv.vin_region_id, c.region_id)
+      ORDER BY pr.updated_at DESC, pr.vin ASC
       `,
       [...params, ps, offset],
     );

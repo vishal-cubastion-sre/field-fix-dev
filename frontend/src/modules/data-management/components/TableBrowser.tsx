@@ -26,6 +26,12 @@ export default function TableBrowser({ initialTable = null, canEdit = false }: P
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ mode: 'create' | 'update'; row: Record<string, unknown> | null } | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [exporting, setExporting] = useState(false);
+
+  const knownColumnNames = useMemo(
+    () => new Set((meta?.columns ?? []).map((c) => c.name)),
+    [meta?.columns],
+  );
 
   useEffect(() => {
     dataManagementService.getDomains().then(setDomains).catch(() => undefined);
@@ -92,6 +98,28 @@ export default function TableBrowser({ initialTable = null, canEdit = false }: P
       setSortDir('asc');
     }
     setPage(1);
+  }
+
+  async function handleExportCsv() {
+    if (!selected) return;
+    const safeSortColumn =
+      sortColumn && knownColumnNames.has(sortColumn) ? sortColumn : undefined;
+    const safeSortDir: 'asc' | 'desc' = sortDir === 'desc' ? 'desc' : 'asc';
+    const safeSearch = search.trim().slice(0, 500) || undefined;
+    setExporting(true);
+    setError(null);
+    try {
+      await dataManagementService.exportRowsCsvToFile(selected, {
+        sortColumn: safeSortColumn,
+        sortDir: safeSortDir,
+        search: safeSearch,
+      });
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : 'Export failed';
+      setError(msg);
+    } finally {
+      setExporting(false);
+    }
   }
 
   async function handleDelete(row: Record<string, unknown>) {
@@ -211,17 +239,14 @@ export default function TableBrowser({ initialTable = null, canEdit = false }: P
               <span className="ml-auto text-xs text-gray-500">
                 {rows ? `${rows.total.toLocaleString()} rows` : ''}
               </span>
-              <a
-                href={dataManagementService.exportRowsCsvUrl(selected, {
-                  sortColumn: sortColumn || undefined,
-                  sortDir,
-                  search: search || undefined,
-                })}
-                className="rounded border border-gray-300 bg-white px-3 py-1.5 text-sm hover:bg-gray-50"
-                download
+              <button
+                type="button"
+                disabled={exporting}
+                onClick={() => void handleExportCsv()}
+                className="rounded border border-gray-300 bg-white px-3 py-1.5 text-sm hover:bg-gray-50 disabled:opacity-60"
               >
-                Export CSV
-              </a>
+                {exporting ? 'Exporting…' : 'Export CSV'}
+              </button>
               {canEdit && meta?.writable && (
                 <button
                   type="button"

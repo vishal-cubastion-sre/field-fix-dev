@@ -4,7 +4,7 @@ COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
 RUN npm run build
-FROM alpine:3.19 AS oauth2-downloader
+FROM art.t3.daimlertruck.com:443/osprey-docker-local/alpine:3.19 AS oauth2-downloader
 ARG OAUTH2_PROXY_VERSION=7.4.0
 RUN apk add --no-cache curl ca-certificates \
   && curl -fsSL -o /tmp/oauth2-proxy.tgz "https://github.com/oauth2-proxy/oauth2-proxy/releases/download/v${OAUTH2_PROXY_VERSION}/oauth2-proxy-v${OAUTH2_PROXY_VERSION}.linux-amd64.tar.gz" \
@@ -43,3 +43,4 @@ COPY nginx.conf /etc/nginx/conf.d/default.conf
 USER nginx
 EXPOSE 8080
 ENTRYPOINT ["/docker-entrypoint.sh"]
+

@@ -3,6 +3,17 @@ import { CampaignNotificationService } from './CampaignNotificationService.js';
 import { NotificationMasterModel } from '../models/NotificationMasterModel.js';
 import { FieldFixModel } from '../models/FieldFixModel.js';
 import { parseContentLocalesInput } from '../utils/notificationLocale.js';
+import { parseUuid } from '../utils/uuid.js';
+
+function requireFieldFixId(fieldFixId) {
+  const id = parseUuid(fieldFixId);
+  if (!id) {
+    const err = new Error('Invalid field fix id');
+    err.statusCode = 400;
+    throw err;
+  }
+  return id;
+}
 
 function userHasRoleCode(user, code) {
   const roles = user?.roles || [];
@@ -28,23 +39,34 @@ function assertCanAccessFieldFixCampaignNotifications(user) {
   throw err;
 }
 
-function assertCsUserForFieldFixNotificationCreate(user) {
-  if (userHasRoleCode(user, 'CS_HQ_USER') || userHasRoleCode(user, 'CS_APPROVER')) return;
-  const err = new Error('Field fix notifications can only be created by CS users');
+function userCanCreateFieldFixNotification(user) {
+  return (
+    userHasRoleCode(user, 'CS_HQ_USER') ||
+    userHasRoleCode(user, 'CS_APPROVER') ||
+    userHasRoleCode(user, 'RC_USER') ||
+    userHasRoleCode(user, 'RC')
+  );
+}
+
+function assertUserCanCreateFieldFixNotification(user) {
+  if (userCanCreateFieldFixNotification(user)) return;
+  const err = new Error('Field fix notifications can only be created by CS or RC users');
   err.statusCode = 403;
   throw err;
 }
 
 export class FieldFixCampaignNotificationService {
   static async listForFieldFix(fieldFixId, user, scope = {}) {
-    await FieldFixService.getFieldFixById(fieldFixId, user, scope);
+    const id = requireFieldFixId(fieldFixId);
+    await FieldFixService.getFieldFixById(id, user, scope);
     assertCanAccessFieldFixCampaignNotifications(user);
-    return NotificationMasterModel.findByFieldFixId(fieldFixId);
+    return NotificationMasterModel.findByFieldFixId(id);
   }
 
   static async create(fieldFixId, user, body, files, scope = {}) {
-    await FieldFixService.getFieldFixById(fieldFixId, user, scope);
-    assertCsUserForFieldFixNotificationCreate(user);
+    const id = requireFieldFixId(fieldFixId);
+    await FieldFixService.getFieldFixById(id, user, scope);
+    assertUserCanCreateFieldFixNotification(user);
 
     const content_locales = parseContentLocalesInput(body.content_locales);
     const data = {
@@ -57,7 +79,7 @@ export class FieldFixCampaignNotificationService {
       release_date: body.release_date || null,
       expiry_date: body.expiry_date || null,
       content_locales,
-      field_fix_id: fieldFixId,
+      field_fix_id: id,
       notification_origin: 'field_fix',
       initial_pending_with: 'CS',
     };
@@ -80,13 +102,13 @@ export class FieldFixCampaignNotificationService {
 
     await CampaignNotificationService.copyFieldFixDocumentsToNotification(
       notification.notification_id,
-      fieldFixId,
+      id,
       user.id
     );
 
     await CampaignNotificationService.copyFieldFixVinsToNotification(
       notification.notification_id,
-      fieldFixId
+      id
     );
 
     await CampaignNotificationService.regenerateNotificationVinListFile(notification.notification_id);
@@ -95,23 +117,25 @@ export class FieldFixCampaignNotificationService {
   }
 
   static async getAvailableRegions(fieldFixId, user, scope = {}) {
-    await FieldFixService.getFieldFixById(fieldFixId, user, scope);
+    const id = requireFieldFixId(fieldFixId);
+    await FieldFixService.getFieldFixById(id, user, scope);
     assertCanAccessFieldFixCampaignNotifications(user);
-    return FieldFixModel.getParticipatingRegionCenters(fieldFixId);
+    return FieldFixModel.getParticipatingRegionCenters(id);
   }
 
   static async getAvailableCountries(fieldFixId, notificationId, user, selectedRegionName = null, scope = {}) {
-    await FieldFixService.getFieldFixById(fieldFixId, user, scope);
+    const id = requireFieldFixId(fieldFixId);
+    await FieldFixService.getFieldFixById(id, user, scope);
     assertCanAccessFieldFixCampaignNotifications(user);
     const notification = await NotificationMasterModel.findById(notificationId);
-    if (!notification || String(notification.field_fix_id) !== String(fieldFixId)) {
+    if (!notification || String(notification.field_fix_id) !== String(id)) {
       const err = new Error('Notification not found for this field fix');
       err.statusCode = 404;
       throw err;
     }
     return CampaignNotificationService.getFieldFixScopedAvailableCountries(
       notificationId,
-      fieldFixId,
+      id,
       user.id,
       selectedRegionName
     );

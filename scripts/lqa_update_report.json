@@ -1,0 +1,3842 @@
+{
+  "summary": {
+    "fr": {
+      "yellow_rows_in_doc": 172,
+      "applied": 188,
+      "skipped_no_row": 861,
+      "skipped_same": 1
+    },
+    "de": {
+      "yellow_rows_in_doc": 92,
+      "applied": 86,
+      "skipped_no_row": 958,
+      "skipped_same": 3
+    },
+    "it": {
+      "yellow_rows_in_doc": 129,
+      "applied": 137,
+      "skipped_no_row": 907,
+      "skipped_same": 3
+    },
+    "es": {
+      "yellow_rows_in_doc": 237,
+      "applied": 223,
+      "skipped_no_row": 822,
+      "skipped_same": 2
+    }
+  },
+  "changes": {
+    "fr": [
+      {
+        "key": "header.searchPlaceholder",
+        "en": "Search by VIN number...",
+        "old": "Rechercher par numéro VIN...",
+        "new": "Rechercher par numéro de VIN…"
+      },
+      {
+        "key": "sidebar.appTitle",
+        "en": "Field Fix Portal",
+        "old": "Field Fix Portal",
+        "new": "Portail field fix"
+      },
+      {
+        "key": "nav.fieldFix",
+        "en": "Field Fix",
+        "old": "Corrections terrain",
+        "new": "Field fixes"
+      },
+      {
+        "key": "universalSearch.noResultsHint",
+        "en": "Try adjusting your search or filters.",
+        "old": "Essayez d’ajuster votre recherche ou vos filtres.",
+        "new": "Essayez de modifier la recherche ou les filtres."
+      },
+      {
+        "key": "universalSearch.filters.title",
+        "en": "Filters",
+        "old": "Filtres",
+        "new": "Afficher/masquer les filtres"
+      },
+      {
+        "key": "auth.title",
+        "en": "Field Fix Portal",
+        "old": "Field Fix Portal",
+        "new": "Portail field fix"
+      },
+      {
+        "key": "notifications.common.loading",
+        "en": "Loading...",
+        "old": "Chargement...",
+        "new": "Chargement…"
+      },
+      {
+        "key": "notifications.table.cftNo",
+        "en": "CFT No.",
+        "old": "N° CFT",
+        "new": "N° de CFT"
+      },
+      {
+        "key": "notifications.table.failureDescription",
+        "en": "Failure Description",
+        "old": "Description de la panne",
+        "new": "Description de la défaillance"
+      },
+      {
+        "key": "notifications.filter.readStatus",
+        "en": "Read status",
+        "old": "Statut de lecture",
+        "new": "État de lecture"
+      },
+      {
+        "key": "notifications.detail.cftNumber",
+        "en": "CFT Number",
+        "old": "Numéro CFT",
+        "new": "Numéro de CFT"
+      },
+      {
+        "key": "notifications.detail.releasing",
+        "en": "Releasing...",
+        "old": "Publication...",
+        "new": "Publication…"
+      },
+      {
+        "key": "notifications.detail.alertReleasedCs",
+        "en": "Released to {{count}} CS user(s)",
+        "old": "Publié vers {{count}} utilisateur(s) CS",
+        "new": "Publié vers {{count}} utilisateur(s) de CS"
+      },
+      {
+        "key": "notifications.detail.alertReleasedRo",
+        "en": "Released to {{count}} RO user(s)",
+        "old": "Publié vers {{count}} utilisateur(s) RO",
+        "new": "Publié vers {{count}} utilisateur(s) de RC"
+      },
+      {
+        "key": "notifications.detail.alertReleasedGd",
+        "en": "Released to {{count}} GD user(s)",
+        "old": "Publié vers {{count}} utilisateur(s) GD",
+        "new": "Publié vers {{count}} utilisateur(s) de GD"
+      },
+      {
+        "key": "notifications.fieldFix.sendingFlow",
+        "en": "Saving and continuing…",
+        "old": "Enregistrement et poursuite…",
+        "new": "Enregistrement en cours…"
+      },
+      {
+        "key": "notifications.fieldFix.detail.timelineGd",
+        "en": "GD received",
+        "old": "Reçu GD",
+        "new": "Reçu par GD"
+      },
+      {
+        "key": "notifications.fieldFix.detail.gdSectionTitle",
+        "en": "GD received",
+        "old": "Reçu GD",
+        "new": "Reçu par GD"
+      },
+      {
+        "key": "notifications.fieldFix.detail.csPendingDraft",
+        "en": "Draft — still being prepared or awaiting release from CS.",
+        "old": "Brouillon — en cours de préparation ou en attente de publication depuis le CS.",
+        "new": "Brouillon : en cours de préparation ou en attente de publication depuis le CS."
+      },
+      {
+        "key": "notifications.fieldFix.detail.csAtCs",
+        "en": "At CS — ready to be released to RO when regions are chosen.",
+        "old": "Chez le CS — prêt à être publié vers le RO après choix des régions.",
+        "new": "Chez le CS : prêt à être publié vers le RC après choix des régions."
+      },
+      {
+        "key": "notifications.fieldFix.detail.csComplete",
+        "en": "CS stage complete — notification has moved to RO or beyond.",
+        "old": "Étape CS terminée — la notification est passée au RO ou au-delà.",
+        "new": "Étape CS terminée : la notification est passée au RC ou au-delà."
+      },
+      {
+        "key": "notifications.fieldFix.detail.csNoReleaseRow",
+        "en": "No separate “to CS” release record (common for Field Fix–originated notifications).",
+        "old": "Aucun enregistrement de publication « vers CS » (courant pour les notifications Field Fix).",
+        "new": "Aucun enregistrement de publication « vers CS » (courant pour les notifications de field fix)."
+      },
+      {
+        "key": "notifications.fieldFix.detail.gdNone",
+        "en": "No GD release rows stored yet for this status.",
+        "old": "Aucune ligne de publication GD pour ce statut.",
+        "new": "Aucune ligne de publication vers GD pour ce statut."
+      },
+      {
+        "key": "notifications.fieldFix.detail.wrongFieldFix",
+        "en": "This notification does not belong to the current field fix.",
+        "old": "Cette notification n'appartient pas au field fix actuel.",
+        "new": "Cette notification n'appartient pas au field fix en cours."
+      },
+      {
+        "key": "notifications.modalShared.failureDescription",
+        "en": "Failure Description",
+        "old": "Description de la panne",
+        "new": "Description de la défaillance"
+      },
+      {
+        "key": "notifications.create.sendToCsBody",
+        "en": "Release this notification to all CS users? This matches the Send action on your list.",
+        "old": "Publier cette notification vers tous les utilisateurs CS ? Équivaut à Envoyer dans votre liste.",
+        "new": "Publier cette notification vers tous les utilisateurs CS ? Équivaut à l'action « Envoyer » dans votre liste."
+      },
+      {
+        "key": "notifications.create.selectType",
+        "en": "Select type...",
+        "old": "Sélectionner le type...",
+        "new": "Sélectionner le type…"
+      },
+      {
+        "key": "notifications.create.cftNumberLabel",
+        "en": "CFT Number",
+        "old": "Numéro CFT",
+        "new": "Numéro de CFT"
+      },
+      {
+        "key": "notifications.create.selectTeam",
+        "en": "Select team...",
+        "old": "Sélectionner l'équipe...",
+        "new": "Sélectionner l'équipe…"
+      },
+      {
+        "key": "notifications.create.failureDescLabel",
+        "en": "Failure Description",
+        "old": "Description de la panne",
+        "new": "Description de la défaillance"
+      },
+      {
+        "key": "notifications.create.failureDescPlaceholder",
+        "en": "Enter Failure Description",
+        "old": "Saisir la description",
+        "new": "Saisir la description de la défaillance"
+      },
+      {
+        "key": "notifications.create.translating",
+        "en": "Translating…",
+        "old": "Traduction…",
+        "new": "Traduction en cours…"
+      },
+      {
+        "key": "notifications.create.validation.failureRequired",
+        "en": "Failure description is required",
+        "old": "La description est obligatoire",
+        "new": "La description de la défaillance est obligatoire"
+      },
+      {
+        "key": "notifications.create.validation.englishRichRequired",
+        "en": "English notification content is required when adding rich content.",
+        "old": "Le contenu anglais est requis pour le contenu enrichi.",
+        "new": "Le contenu en anglais est requis pour le contenu enrichi."
+      },
+      {
+        "key": "notifications.create.validation.englishWhenLanguages",
+        "en": "English notification content is required when additional languages are selected (other languages are translated from English when you save or send).",
+        "old": "Le contenu anglais est requis si d'autres langues sont sélectionnées.",
+        "new": "Le contenu en anglais est requis si d'autres langues sont sélectionnées."
+      },
+      {
+        "key": "notifications.create.errors.englishWhenOptional",
+        "en": "English notification content is required when additional languages are selected.",
+        "old": "Le contenu anglais est requis avec des langues supplémentaires.",
+        "new": "Le contenu en anglais est requis lorsque des langues supplémentaires sont sélectionnées."
+      },
+      {
+        "key": "notifications.create.errors.translationUnavailable",
+        "en": "Translation service is not available. Uncheck additional languages or configure Azure Translator on the server.",
+        "old": "Service de traduction indisponible. Décochez les langues ou configurez Azure Translator.",
+        "new": "Service de traduction indisponible. Décochez les langues supplémentaires ou configurez Azure Translator sur le serveur."
+      },
+      {
+        "key": "notifications.create.errors.translationMissing",
+        "en": "Could not obtain translation for: {{labels}}. Try again, use “Translate to selected languages” to preview, or enter those languages manually.",
+        "old": "Traduction non obtenue pour : {{labels}}. Réessayez ou saisissez manuellement.",
+        "new": "Traduction impossible pour : {{labels}}. Réessayez ou saisissez-les manuellement."
+      },
+      {
+        "key": "notifications.richEditor.placeholder",
+        "en": "Enter notification body...",
+        "old": "Saisissez le corps de la notification...",
+        "new": "Saisissez le corps de la notification…"
+      },
+      {
+        "key": "notifications.multilocale.languagesLabel",
+        "en": "Languages for notification content",
+        "old": "Langues du contenu",
+        "new": "Langues du contenu de la notification"
+      },
+      {
+        "key": "notifications.multilocale.hint",
+        "en": "English is always included. Check other languages to store those locales—empty tabs are filled automatically from English when you save or send (Azure Translator). Use the Translate button anytime to preview or edit before sending.",
+        "old": "L'anglais est toujours inclus. Cochez d'autres langues ; les onglets vides sont remplis depuis l'anglais à l'enregistrement ou à l'envoi (Azure Translator).",
+        "new": "L'anglais est toujours inclus. Cochez d'autres langues pour les stocker ; les onglets vides sont remplis automatiquement depuis l'anglais lors de l'enregistrement ou de l'envoi (Azure Translator)."
+      },
+      {
+        "key": "notifications.vin.dropHint",
+        "en": "Drop Excel file here or click to browse",
+        "old": "Déposez le fichier Excel ici ou cliquez",
+        "new": "Déposez le fichier Excel ici ou cliquez pour parcourir"
+      },
+      {
+        "key": "notifications.document.dropDefault",
+        "en": "Drop files here or click to browse",
+        "old": "Déposez les fichiers ici ou cliquez",
+        "new": "Déposez les fichiers ici ou cliquez pour parcourir pour parcourir."
+      },
+      {
+        "key": "notifications.document.formatDefault",
+        "en": "PDF, DOCX, images, or any document type",
+        "old": "PDF, DOCX, images ou autres",
+        "new": "PDF, DOCX, images ou tout autre type de document"
+      },
+      {
+        "key": "notifications.timeline.qmCreated",
+        "en": "QM Created",
+        "old": "Créé QM",
+        "new": "Créé par QM"
+      },
+      {
+        "key": "notifications.priorityLevel.high",
+        "en": "High",
+        "old": "Élevée",
+        "new": "Élevé"
+      },
+      {
+        "key": "notifications.bell.high",
+        "en": "High",
+        "old": "Élevée",
+        "new": "Élevé"
+      },
+      {
+        "key": "notifications.csv.id",
+        "en": "Notification ID",
+        "old": "ID notification",
+        "new": "ID de notification"
+      },
+      {
+        "key": "notifications.csv.cftNo",
+        "en": "CFT No.",
+        "old": "N° CFT",
+        "new": "N° de CFT"
+      },
+      {
+        "key": "notifications.csv.failureDescription",
+        "en": "Failure Description",
+        "old": "Description de la panne",
+        "new": "Description de la défaillance"
+      },
+      {
+        "key": "fieldFix.accordionWork",
+        "en": "Work",
+        "old": "Travail",
+        "new": "Travaux"
+      },
+      {
+        "key": "fieldFix.addMore",
+        "en": "Add another step",
+        "old": "En ajouter un autre",
+        "new": "Ajouter une autre étape"
+      },
+      {
+        "key": "fieldFix.autoGeneratedTitle",
+        "en": "CFT details",
+        "old": "Détails CFT",
+        "new": "Détails du CFT"
+      },
+      {
+        "key": "fieldFix.autoPopulatedByCft",
+        "en": "Auto-populated from CFT",
+        "old": "Remplissage automatique à partir de CFT",
+        "new": "Remplissage automatique à partir du CFT"
+      },
+      {
+        "key": "fieldFix.autoSave",
+        "en": "Auto-save on",
+        "old": "Enregistrement automatique activé",
+        "new": "Enregistrement automatique (activé)"
+      },
+      {
+        "key": "fieldFix.closeAddPartAria",
+        "en": "Close add part dialog",
+        "old": "Fermer la boîte de dialogue d'ajout de pièce",
+        "new": "Fermer la boîte de dialogue pour ajouter une pièce"
+      },
+      {
+        "key": "fieldFix.confirmSyncBody",
+        "en": "Apply this sync to Falcon? This may update regional data.",
+        "old": "Appliquer cette synchronisation à Falcon ? Cela peut mettre à jour les données régionales.",
+        "new": "Appliquer cette synchronisation à Falcon ? Cette opération peut mettre à jour les données régionales."
+      },
+      {
+        "key": "fieldFix.coverLetter",
+        "en": "Cover letter",
+        "old": "Lettre de présentation",
+        "new": "Lettre de notification"
+      },
+      {
+        "key": "fieldFix.createTitle",
+        "en": "Create Field Fix",
+        "old": "Créer un Field Fix",
+        "new": "Créer un field fix"
+      },
+      {
+        "key": "fieldFix.directReturnTooltip",
+        "en": "Direct release is available when this field fix was returned by a region.",
+        "old": "La publication directe est disponible lorsque ce correctif terrain a été renvoyé par une région.",
+        "new": "La publication directe est disponible lorsque ce field fix a été renvoyé par une région."
+      },
+      {
+        "key": "fieldFix.dtCftType",
+        "en": "CFT team",
+        "old": "Équipe CFT",
+        "new": "Équipe de CFT"
+      },
+      {
+        "key": "fieldFix.dtFieldFixName",
+        "en": "Field fix name",
+        "old": "Nom du Field Fix",
+        "new": "Nom du field fix"
+      },
+      {
+        "key": "fieldFix.dtSeverity",
+        "en": "Severity",
+        "old": "Sévérité",
+        "new": "Criticité"
+      },
+      {
+        "key": "fieldFix.fixBeforeRegistration",
+        "en": "Fix before registration",
+        "old": "Corriger avant l'immatriculation",
+        "new": "Corriger avant l'enregistrement"
+      },
+      {
+        "key": "fieldFix.generateDocumentsHint",
+        "en": "Preview cover letter and work order before release.",
+        "old": "Prévisualisez la lettre d'accompagnement et l'ordre de travail avant la publication.",
+        "new": "Prévisualisez la lettre de notification et l'ordre de travail avant la publication."
+      },
+      {
+        "key": "fieldFix.kitPartList",
+        "en": "Kit parts",
+        "old": "Pièces du kit",
+        "new": "Pièces de kit"
+      },
+      {
+        "key": "fieldFix.kitPartNumber",
+        "en": "Kit part number",
+        "old": "Numéro de pièce kit",
+        "new": "Numéro de pièce de kit"
+      },
+      {
+        "key": "fieldFix.labelCftTeam",
+        "en": "CFT team",
+        "old": "Équipe CFT",
+        "new": "Équipe de CFT"
+      },
+      {
+        "key": "fieldFix.labelFailureDesc",
+        "en": "Failure / work description",
+        "old": "Échec / description du travail",
+        "new": "Description de la défaillance / du travail"
+      },
+      {
+        "key": "fieldFix.labelFfUnits",
+        "en": "Field fix units",
+        "old": "Unités de correction terrain",
+        "new": "Unités du field fix"
+      },
+      {
+        "key": "fieldFix.labelFieldFixName",
+        "en": "Field fix name",
+        "old": "Nom du Field Fix",
+        "new": "Nom du field fix"
+      },
+      {
+        "key": "fieldFix.labelPartNumberRequired",
+        "en": "Kit part number",
+        "old": "Numéro de pièce kit",
+        "new": "Numéro de pièce de kit"
+      },
+      {
+        "key": "fieldFix.labelSeverity",
+        "en": "Severity",
+        "old": "Sévérité",
+        "new": "Criticité"
+      },
+      {
+        "key": "fieldFix.labelUploadVinList",
+        "en": "Upload VIN list",
+        "old": "Charger la liste VIN",
+        "new": "Charger la liste de VIN"
+      },
+      {
+        "key": "fieldFix.mftbcOrderLabel",
+        "en": "MFTBC accounting order",
+        "old": "Ordre comptable MFTBC",
+        "new": "Commande comptable MFTBC"
+      },
+      {
+        "key": "fieldFix.noCountriesMapped",
+        "en": "No countries mapped",
+        "old": "Aucun pays cartographié",
+        "new": "Aucun pays associé"
+      },
+      {
+        "key": "fieldFix.noPartsCheckbox",
+        "en": "No parts / not applicable for this field fix",
+        "old": "Aucune pièce / non applicable pour ce Field Fix",
+        "new": "Aucune pièce / non applicable pour ce field fix"
+      },
+      {
+        "key": "fieldFix.noVinStep2",
+        "en": "Upload and validate a VIN list in step 3 first.",
+        "old": "Téléchargez et validez d'abord une liste VIN à l'étape 3.",
+        "new": "Chargez et validez d'abord une liste de VIN à l'étape 3."
+      },
+      {
+        "key": "fieldFix.noWorkSteps",
+        "en": "No work steps added.",
+        "old": "Aucune étape de travail ajoutée.",
+        "new": "Aucune étape de travaux ajoutée."
+      },
+      {
+        "key": "fieldFix.partsNotApplicable",
+        "en": "Parts are marked as not applicable for this field fix.",
+        "old": "Les pièces sont marquées comme non applicables pour ce Field Fix.",
+        "new": "Les pièces sont marquées comme non applicables pour ce field fix."
+      },
+      {
+        "key": "fieldFix.phFieldFixName",
+        "en": "Field fix name",
+        "old": "Nom du Field Fix",
+        "new": "Nom du field fix"
+      },
+      {
+        "key": "fieldFix.codeGenChecklistAccounting",
+        "en": "MFTBC accounting order",
+        "old": "Ordre comptable MFTBC",
+        "new": "Commande comptable MFTBC"
+      },
+      {
+        "key": "fieldFix.phSeverity",
+        "en": "Select severity",
+        "old": "Sélectionner la gravité",
+        "new": "Sélectionner la criticité"
+      },
+      {
+        "key": "fieldFix.phWorkSummary",
+        "en": "Brief work summary",
+        "old": "Court résumé des travaux",
+        "new": "Bref récapitulatif des travaux"
+      },
+      {
+        "key": "fieldFix.saveAsDraft",
+        "en": "Save as draft",
+        "old": "Enregistrer comme brouillon",
+        "new": "Enregistrer en tant que brouillon"
+      },
+      {
+        "key": "fieldFix.sectionVehicleScope",
+        "en": "Vehicle scope",
+        "old": "Portée du véhicule",
+        "new": "Périmètre du véhicule"
+      },
+      {
+        "key": "fieldFix.severityHigh",
+        "en": "High",
+        "old": "Élevée",
+        "new": "Élevé"
+      },
+      {
+        "key": "fieldFix.step2Heading",
+        "en": "Vehicle scope & parts",
+        "old": "Portée du véhicule et pièces",
+        "new": "Périmètre du véhicule et pièces"
+      },
+      {
+        "key": "fieldFix.targetDateAutoNote",
+        "en": "Target date is auto-calculated from QM release date where applicable.",
+        "old": "La date cible est calculée automatiquement à partir de la date de publication du QM, le cas échéant.",
+        "new": "La date cible est calculée automatiquement à partir de la date de lancement QM, le cas échéant."
+      },
+      {
+        "key": "fieldFix.techDocsTitle",
+        "en": "Technical documents",
+        "old": "Fiches techniques",
+        "new": "Documents techniques"
+      },
+      {
+        "key": "fieldFix.thChildPartNumber",
+        "en": "Child part number",
+        "old": "Numéro de pièce enfant",
+        "new": "Numéro de sous-pièce"
+      },
+      {
+        "key": "fieldFix.thKitPartNumber",
+        "en": "Kit part number",
+        "old": "Numéro de pièce kit",
+        "new": "Numéro de pièce de kit"
+      },
+      {
+        "key": "fieldFix.thNoOfParts",
+        "en": "Child parts",
+        "old": "Pièces enfant",
+        "new": "Sous-pièces"
+      },
+      {
+        "key": "fieldFix.toastDirectReleaseOnlyReturned",
+        "en": "Direct release is only available when editing a returned field fix.",
+        "old": "La publication directe n'est disponible que lors de la modification d'un Field Fix renvoyé.",
+        "new": "La publication directe est uniquement disponible lors de la modification d'un field fix renvoyé."
+      },
+      {
+        "key": "fieldFix.toastNoReturnUseApproval",
+        "en": "Use approval release when this field fix was not returned for direct release.",
+        "old": "Utiliser la publication par approbation lorsque ce Field Fix n'a pas été renvoyé pour publication directe.",
+        "new": "Utiliser la publication par approbation lorsque ce field fix n'a pas été renvoyé pour publication directe."
+      },
+      {
+        "key": "fieldFix.toastSaveFirstForExport",
+        "en": "Save the field fix first to download the validated list export.",
+        "old": "Enregistrez d'abord le Field Fix pour télécharger l'export de liste validé.",
+        "new": "Enregistrez d'abord le field fix pour télécharger l'export de liste validé."
+      },
+      {
+        "key": "fieldFix.toastTechDocsSaved",
+        "en": "Technical documents saved to cloud storage.",
+        "old": "Documents techniques enregistrés dans le stockage cloud.",
+        "new": "Documents techniques enregistrés dans le stockage en nuage."
+      },
+      {
+        "key": "fieldFix.toastVinValidateFailed",
+        "en": "Failed to validate VIN list against master data.",
+        "old": "Échec de la validation de la liste VIN par rapport aux données maîtres.",
+        "new": "Échec de la validation de la liste de VIN par rapport aux données de référence."
+      },
+      {
+        "key": "fieldFix.totalChildParts",
+        "en": "Child parts",
+        "old": "Pièces enfant",
+        "new": "Sous-pièces"
+      },
+      {
+        "key": "fieldFix.totalKitParts",
+        "en": "Total kit parts",
+        "old": "Total pièces kit",
+        "new": "Total des pièces de kit"
+      },
+      {
+        "key": "fieldFix.totalVinsLabel",
+        "en": "Total VINs:",
+        "old": "Total VIN :",
+        "new": "Total de VIN :"
+      },
+      {
+        "key": "fieldFix.uploadVinFile",
+        "en": "Upload VIN list file",
+        "old": "Charger le fichier liste VIN",
+        "new": "Charger le fichier de liste VIN"
+      },
+      {
+        "key": "fieldFix.validating",
+        "en": "Validating…",
+        "old": "Validation…",
+        "new": "Validation en cours…"
+      },
+      {
+        "key": "fieldFix.vinListHelp",
+        "en": "Filter and review VIN rows. Invalid rows are highlighted.",
+        "old": "Filtrez et vérifiez les lignes VIN. Les lignes invalides sont surlignées.",
+        "new": "Filtrez et vérifiez les lignes de VIN. Les lignes non valides sont surlignées."
+      },
+      {
+        "key": "fieldFix.vinListValidationHint",
+        "en": "Validate uploaded VINs against master data before continuing.",
+        "old": "Validez les VIN chargés par rapport aux données maîtres avant de continuer.",
+        "new": "Validez les VIN chargés par rapport aux données de référence avant de continuer."
+      },
+      {
+        "key": "fieldFix.vinListValidationTitle",
+        "en": "VIN list validation",
+        "old": "Validation de la liste VIN",
+        "new": "Validation de la liste de VIN"
+      },
+      {
+        "key": "fieldFix.waitingCft",
+        "en": "Waiting for CFT selection",
+        "old": "En attente de la sélection CFT",
+        "new": "En attente de la sélection du CFT"
+      },
+      {
+        "key": "fieldFix.toastNoVinsDownload",
+        "en": "No VINs are available to download yet.",
+        "old": "Aucun VIN disponible pour le téléchargement.",
+        "new": "Aucun VIN disponible au téléchargement."
+      },
+      {
+        "key": "fieldFix.detailProcessing",
+        "en": "Processing…",
+        "old": "Traitement…",
+        "new": "Traitement en cours…"
+      },
+      {
+        "key": "fieldFix.detailApproveTooltipDisabled",
+        "en": "Approve option will be enabled after all required document signatures are completed",
+        "old": "L'approbation sera disponible une fois toutes les signatures de documents requises terminées",
+        "new": "L'option d'approbation sera disponible une fois toutes les signatures de documents obligatoires apposées"
+      },
+      {
+        "key": "fieldFix.detailReturnDialogBodyCs",
+        "en": "Add remarks (required). The field fix will go to the QM creator’s Returned list. They can edit the campaign and either run the full approval chain again or release directly back to CS.",
+        "old": "Ajoutez des remarques (obligatoires). Le Field Fix ira dans la liste « Retournés » du créateur QM, qui pourra modifier la campagne et relancer la chaîne d'approbation ou la renvoyer directement au CS.",
+        "new": "Ajoutez des remarques (obligatoire). Le field fix ira dans la liste « Retournés » du créateur QM, qui pourra modifier la campagne et relancer la chaîne d'approbation complète ou la renvoyer directement au CS."
+      },
+      {
+        "key": "fieldFix.detailReturnDialogBodyQm",
+        "en": "Add remarks for the return. The field fix will be sent back to the QM creator for edits and re-release.",
+        "old": "Ajoutez des remarques pour le retour. Le Field Fix sera renvoyé au créateur QM pour modification et nouvelle publication.",
+        "new": "Ajoutez des remarques pour le retour. Le field fix sera renvoyé au créateur QM pour modification et nouvelle publication."
+      },
+      {
+        "key": "fieldFix.detailSystemGenDocsDesc",
+        "en": "Auto-generated Cover Letter and Work Order",
+        "old": "Lettre d'accompagnement et ordre de travail générés automatiquement",
+        "new": "Lettre de notification et ordre de travail générés automatiquement"
+      },
+      {
+        "key": "fieldFix.detailSupportingDocs",
+        "en": "Supporting documents",
+        "old": "Documents justificatifs",
+        "new": "Documents d'appui"
+      },
+      {
+        "key": "fieldFix.overviewWorkingSteps",
+        "en": "No. of Working Steps",
+        "old": "Nombre d'étapes de travail",
+        "new": "Nombre d'étapes de travaux"
+      },
+      {
+        "key": "fieldFix.workProcAddStep",
+        "en": "Add Work Step",
+        "old": "Ajouter une étape de travail",
+        "new": "Ajouter une étape de travaux"
+      },
+      {
+        "key": "fieldFix.cshqWizardStep1",
+        "en": "Field Fix Overview",
+        "old": "Vue d'ensemble du Field Fix",
+        "new": "Vue d'ensemble du field fix"
+      },
+      {
+        "key": "fieldFix.cshqWizardStep2",
+        "en": "Document Preferences and Affected Regions",
+        "old": "Préférences documentaires et régions concernées",
+        "new": "Préférences de documents et régions concernées"
+      },
+      {
+        "key": "fieldFix.cshqWizardStep3",
+        "en": "Upload Documents and Release to CS Approver",
+        "old": "Téléverser les documents et transmettre à l'approbateur CS",
+        "new": "Téléverser les documents et soumettre à l'approbateur CS"
+      },
+      {
+        "key": "fieldFix.cshqReviewTitle",
+        "en": "Review and Update Field Fix Details",
+        "old": "Examiner et mettre à jour les détails du Field Fix",
+        "new": "Examiner et mettre à jour les détails du field fix"
+      },
+      {
+        "key": "fieldFix.roVinDetailsIntro",
+        "en": "VIN details and countries mapped to this field fix. Use export for full list.",
+        "old": "Détails VIN et pays associés à ce Field Fix. Utilisez l'export pour la liste complète.",
+        "new": "Détails VIN et pays associés à ce field fix. Utilisez l'option Exporter pour la liste complète."
+      },
+      {
+        "key": "fieldFix.roQmDocumentsDesc",
+        "en": "Cover Letter and Work Order from QM",
+        "old": "Lettre d'accompagnement et ordre de travail du QM",
+        "new": "Lettre de notification et ordre de travail du QM"
+      },
+      {
+        "key": "fieldFix.roNoCshqDocsTitle",
+        "en": "No CS-HQ documents generated yet",
+        "old": "Aucun document CS-HQ généré pour l'instant",
+        "new": "Aucun document CS-HQ généré pour le moment"
+      },
+      {
+        "key": "fieldFix.roMarketWiseTitle",
+        "en": "Market-wise status",
+        "old": "Statut par marché",
+        "new": "État par marché"
+      },
+      {
+        "key": "fieldFix.roMarketWiseDesc",
+        "en": "Total vehicle, Vehicle process, Vehicle Open, Percentage completion, Start date",
+        "old": "Véhicules totaux, en traitement, ouverts, % d'achèvement, date de début",
+        "new": "Total véhicules, en traitement, ouverts, % d'achèvement, date de début"
+      },
+      {
+        "key": "fieldFix.roThCompletion",
+        "en": "Completion %",
+        "old": "Achèvement %",
+        "new": "% d'achèvement"
+      },
+      {
+        "key": "fieldFix.roGdStatusTitle",
+        "en": "GD Status",
+        "old": "Statut GD",
+        "new": "État GD"
+      },
+      {
+        "key": "fieldFix.roRoStatusTitle",
+        "en": "RO Status",
+        "old": "Statut RO",
+        "new": "État RC"
+      },
+      {
+        "key": "fieldFix.roReleaseToGdModalBody",
+        "en": "Choose which markets in your region scope receive this release. GD users assigned to those countries will see the field fix (no per-user targeting).",
+        "old": "Choisissez quels marchés de votre périmètre régional reçoivent cette publication. Les utilisateurs GD affectés à ces pays verront le Field Fix (pas de ciblage par utilisateur).",
+        "new": "Choisissez quels marchés de votre périmètre régional reçoivent cette publication. Les utilisateurs GD affectés à ces pays verront le field fix (sans ciblage par utilisateur)."
+      },
+      {
+        "key": "fieldFix.roNoCountriesFound",
+        "en": "No countries found on VINs for this region scope. Check VIN country/region data or pick a different region in the header.",
+        "old": "Aucun pays trouvé sur les VIN pour ce périmètre régional. Vérifiez pays/région des VIN ou choisissez une autre région dans l'en-tête.",
+        "new": "Aucun pays trouvé sur les VIN pour ce périmètre régional. Vérifiez les données pays/région des VIN ou choisissez une autre région dans l'en-tête."
+      },
+      {
+        "key": "fieldFix.roClickOrDragFiles",
+        "en": "Click or drag files",
+        "old": "Cliquez ou faites glisser des fichiers",
+        "new": "Cliquez ou faites glisser les fichiers ici"
+      },
+      {
+        "key": "fieldFix.roHoldModalBody",
+        "en": "Add a reason for putting this field fix on hold.",
+        "old": "Indiquez la raison de la mise en attente de ce Field Fix.",
+        "new": "Indiquez la raison de la mise en attente de ce field fix."
+      },
+      {
+        "key": "fieldFix.listTitle",
+        "en": "Field Fix List",
+        "old": "Liste des Field Fix",
+        "new": "Liste des field fixes"
+      },
+      {
+        "key": "fieldFix.listLoading",
+        "en": "Loading field fixes...",
+        "old": "Chargement des Field Fix…",
+        "new": "Chargement des field fixes…"
+      },
+      {
+        "key": "fieldFix.tabAllFieldFix",
+        "en": "All Field Fix",
+        "old": "Tous les Field Fix",
+        "new": "Tous les field fixes"
+      },
+      {
+        "key": "fieldFix.tabNewFromQm",
+        "en": "New from QM",
+        "old": "Nouveau du QM",
+        "new": "Nouveau depuis QM"
+      },
+      {
+        "key": "fieldFix.tabNewFromCshq",
+        "en": "New from CS-HQ",
+        "old": "Nouveau de CS-HQ",
+        "new": "Nouveau depuis CS-HQ"
+      },
+      {
+        "key": "fieldFix.tabAllFieldFixes",
+        "en": "All Field Fixes",
+        "old": "Tous les Field Fix",
+        "new": "Tous les field fixes"
+      },
+      {
+        "key": "fieldFix.listGdManagementTitle",
+        "en": "Field Fix Management",
+        "old": "Gestion des Field Fix",
+        "new": "Gestion des field fixes"
+      },
+      {
+        "key": "fieldFix.searchFieldFixName",
+        "en": "Search by Field Fix Name",
+        "old": "Rechercher par nom de Field Fix",
+        "new": "Rechercher par nom de field fix"
+      },
+      {
+        "key": "fieldFix.filtersTitle",
+        "en": "Filters",
+        "old": "Filtres",
+        "new": "Afficher/masquer les filtres"
+      },
+      {
+        "key": "fieldFix.filtersNarrowHint",
+        "en": "Narrow the table by type and status.",
+        "old": "Affinez le tableau par type et statut.",
+        "new": "Filtrez le tableau par type et statut."
+      },
+      {
+        "key": "fieldFix.noResultsHint",
+        "en": "Try adjusting your search or filters.",
+        "old": "Modifiez la recherche ou les filtres.",
+        "new": "Essayez de modifier la recherche ou les filtres."
+      },
+      {
+        "key": "fieldFix.thVinCompleted",
+        "en": "VIN Completed",
+        "old": "VIN complétés",
+        "new": "VIN traités"
+      },
+      {
+        "key": "fieldFix.thVinCompletionPct",
+        "en": "VIN Completion %",
+        "old": "% achèvement VIN",
+        "new": "% d'achèvement VIN"
+      },
+      {
+        "key": "fieldFix.thQmReleaseDate",
+        "en": "QM Release Date",
+        "old": "Date de publication QM",
+        "new": "Date de lancement QM"
+      },
+      {
+        "key": "fieldFix.thFieldFixType",
+        "en": "Field Fix Type",
+        "old": "Type de Field Fix",
+        "new": "Type de field fix"
+      },
+      {
+        "key": "fieldFix.thReleaseDateQm",
+        "en": "Release Date (QM)",
+        "old": "Date publication (QM)",
+        "new": "Date de lancement (QM)"
+      },
+      {
+        "key": "fieldFix.thReleaseDateCs",
+        "en": "Release Date (CS)",
+        "old": "Date publication (CS)",
+        "new": "Date de publication (CS)"
+      },
+      {
+        "key": "fieldFix.thCftNo",
+        "en": "CFT No.",
+        "old": "N° CFT",
+        "new": "N° de CFT"
+      },
+      {
+        "key": "fieldFix.thCompletePct",
+        "en": "Complete %",
+        "old": "% achèvement",
+        "new": "% d'achèvement"
+      },
+      {
+        "key": "fieldFix.thCurrentStatus",
+        "en": "Current Status",
+        "old": "Statut actuel",
+        "new": "État actuel"
+      },
+      {
+        "key": "dashboard.newFieldFix",
+        "en": "New Field Fix",
+        "old": "Nouveau Field Fix",
+        "new": "Nouveau field fix"
+      },
+      {
+        "key": "dashboard.filters",
+        "en": "Filters",
+        "old": "Filtres",
+        "new": "Afficher/masquer les filtres"
+      },
+      {
+        "key": "dashboard.fieldFixProgress",
+        "en": "Field fix progress",
+        "old": "Avancement du Field Fix",
+        "new": "Avancement du field fix"
+      },
+      {
+        "key": "dashboard.fieldFixType",
+        "en": "Field fix type",
+        "old": "Type de Field Fix",
+        "new": "Type de field fix"
+      },
+      {
+        "key": "dashboard.qmReleaseRange",
+        "en": "QM release date range",
+        "old": "Plage de dates de publication QM",
+        "new": "Plage de dates de lancement QM"
+      },
+      {
+        "key": "dashboard.releasedToMarket",
+        "en": "Released to market",
+        "old": "Mis sur le marché",
+        "new": "Publié sur le marché"
+      },
+      {
+        "key": "pages.mapping.title",
+        "en": "Mapping",
+        "old": "Mapping",
+        "new": "Correspondance"
+      },
+      {
+        "key": "userManagement.regionRequired",
+        "en": "Region is required for RO and GD users",
+        "old": "La région est obligatoire pour les utilisateurs RO et GD",
+        "new": "La région est obligatoire pour les utilisateurs de RC et de GD"
+      },
+      {
+        "key": "userManagement.otherRoles",
+        "en": "Other Roles (Select One)",
+        "old": "Autres rôles (en choisir un)",
+        "new": "Autres rôles (choisir un seul)"
+      },
+      {
+        "key": "userManagement.roGdRoles",
+        "en": "RO / GD Roles (Can Select Both)",
+        "old": "Rôles RO / GD (les deux possibles)",
+        "new": "Rôles RC / GD (les deux sélectionnables)"
+      },
+      {
+        "key": "userManagement.enterIamShortId",
+        "en": "Enter IAM Short ID",
+        "old": "Saisir l'IAM Short ID",
+        "new": "Saisir l'ID court IAM"
+      },
+      {
+        "key": "codeGeneration.listPageTitle",
+        "en": "CFT Master Records",
+        "old": "Enregistrements maîtres CFT",
+        "new": "Enregistrements maîtres du CFT"
+      },
+      {
+        "key": "codeGeneration.listSearchCftPlaceholder",
+        "en": "Search by CFT Number",
+        "old": "Rechercher par numéro CFT",
+        "new": "Rechercher par numéro de CFT"
+      },
+      {
+        "key": "codeGeneration.listFiltersAria",
+        "en": "Filters",
+        "old": "Filtres",
+        "new": "Afficher/masquer les filtres"
+      },
+      {
+        "key": "codeGeneration.listFilterHint",
+        "en": "Refine by column: use the filter icon next to each column header for WSC, kit part, country, model, and more.",
+        "old": "Affinez par colonne : utilisez l'icône de filtre à côté de chaque en-tête pour WSC, pièce kit, pays, modèle, etc.",
+        "new": "Affinez par colonne : utilisez l'icône de filtre à côté de chaque en-tête de colonne pour WSC, pièce de kit, pays, modèle, etc."
+      },
+      {
+        "key": "codeGeneration.listThCftNumber",
+        "en": "CFT Number",
+        "old": "Numéro CFT",
+        "new": "Numéro de CFT"
+      },
+      {
+        "key": "codeGeneration.listThKitPartNumber",
+        "en": "Kit Part Number",
+        "old": "N° pièce kit",
+        "new": "N° de pièce de kit"
+      },
+      {
+        "key": "codeGeneration.listThKitPartsQty",
+        "en": "Kit Parts Qty.",
+        "old": "Qté pièces kit",
+        "new": "Qté pièces de kit"
+      },
+      {
+        "key": "codeGeneration.listThVehicleModel",
+        "en": "Vehicle Model",
+        "old": "Modèle véhicule",
+        "new": "Modèle de véhicule"
+      },
+      {
+        "key": "codeGeneration.formSaveDraft",
+        "en": "Save as draft",
+        "old": "Enregistrer comme brouillon",
+        "new": "Enregistrer en tant que brouillon"
+      },
+      {
+        "key": "codeGeneration.formSaveDraftTitle",
+        "en": "Save as draft to lock in generated codes and preserve details",
+        "old": "Enregistrer comme brouillon pour figer les codes générés et conserver les détails",
+        "new": "Enregistrez en tant que brouillon pour figer les codes générés et conserver les détails"
+      },
+      {
+        "key": "codeGeneration.kitPartListTitle",
+        "en": "Kit Part List",
+        "old": "Liste des pièces kit",
+        "new": "Liste des pièces de kit"
+      },
+      {
+        "key": "codeGeneration.kitPartListHint",
+        "en": "Kit Part Number will auto generate based on CFT number, WSC markets and Vehicle Model",
+        "old": "Le numéro de pièce kit sera généré automatiquement à partir du CFT, des marchés WSC et du modèle véhicule.",
+        "new": "Le numéro de pièce de kit sera généré automatiquement à partir du numéro de CFT, des marchés WSC et du modèle de véhicule."
+      },
+      {
+        "key": "codeGeneration.kitPartAdd",
+        "en": "Add Kit Part",
+        "old": "Ajouter une pièce kit",
+        "new": "Ajouter une pièce de kit"
+      },
+      {
+        "key": "codeGeneration.kitPartNoDetailsCheckbox",
+        "en": "No part details required in this Field Fix",
+        "old": "Aucun détail pièce requis pour ce Field Fix",
+        "new": "Aucun détail de pièce requis pour ce field fix"
+      },
+      {
+        "key": "codeGeneration.kitPartEmpty",
+        "en": "No kit parts added. Click \"Add Kit Part\" to add.",
+        "old": "Aucune pièce kit. Cliquez sur « Ajouter pièce kit ».",
+        "new": "Aucune pièce de kit. Cliquez sur « Ajouter une pièce de kit »."
+      },
+      {
+        "key": "codeGeneration.kitModalTitle",
+        "en": "Create Kit Part",
+        "old": "Créer une pièce kit",
+        "new": "Créer une pièce de kit"
+      },
+      {
+        "key": "codeGeneration.kitModalDescEn",
+        "en": "Kit Part Description (EN)",
+        "old": "Description pièce kit (EN)",
+        "new": "Description de la pièce de kit (EN)"
+      },
+      {
+        "key": "codeGeneration.kitModalDescJp",
+        "en": "Kit Part Description (JP)",
+        "old": "Description pièce kit (JP)",
+        "new": "Description de la pièce de kit (JP)"
+      },
+      {
+        "key": "codeGeneration.kitModalFfUnits",
+        "en": "No. of FF Units",
+        "old": "Nbre d'unités FF",
+        "new": "Nb d'unités de FF"
+      },
+      {
+        "key": "codeGeneration.kitModalKitPartNumber",
+        "en": "Kit Part Number",
+        "old": "N° pièce kit",
+        "new": "N° de pièce de kit"
+      },
+      {
+        "key": "codeGeneration.kitModalLoading",
+        "en": "Loading kit part details…",
+        "old": "Chargement des détails de la pièce kit…",
+        "new": "Chargement des détails de la pièce de kit…"
+      },
+      {
+        "key": "codeGeneration.kitModalChildParts",
+        "en": "Child parts",
+        "old": "Pièces enfant",
+        "new": "Sous-pièces"
+      },
+      {
+        "key": "codeGeneration.kitModalAddChildParts",
+        "en": "Add child parts",
+        "old": "Ajouter des pièces enfant",
+        "new": "Ajouter des sous-pièces"
+      },
+      {
+        "key": "codeGeneration.kitModalChildPartLabel",
+        "en": "Child part {{n}}",
+        "old": "Pièce enfant {{n}}",
+        "new": "Sous-pièce {{n}}"
+      },
+      {
+        "key": "documents.types.coverLetter",
+        "en": "Cover letter",
+        "old": "Lettre d'accompagnement",
+        "new": "Lettre de notification"
+      }
+    ],
+    "de": [
+      {
+        "key": "header.searchPlaceholder",
+        "en": "Search by VIN number...",
+        "old": "Suche nach Fahrgestellnummer...",
+        "new": "Nach VIN-Nummer suchen…"
+      },
+      {
+        "key": "sidebar.appTitle",
+        "en": "Field Fix Portal",
+        "old": "Field Fix Portal",
+        "new": "Field-Fix-Portal"
+      },
+      {
+        "key": "auth.title",
+        "en": "Field Fix Portal",
+        "old": "Field Fix Portal",
+        "new": "Field-Fix-Portal"
+      },
+      {
+        "key": "notifications.common.loading",
+        "en": "Loading...",
+        "old": "Laden...",
+        "new": "Wird geladen…"
+      },
+      {
+        "key": "notifications.fieldFix.detail.timelineGd",
+        "en": "GD received",
+        "old": "GD erhalten",
+        "new": "Von GD erhalten"
+      },
+      {
+        "key": "notifications.fieldFix.detail.gdSectionTitle",
+        "en": "GD received",
+        "old": "GD erhalten",
+        "new": "Von GD erhalten"
+      },
+      {
+        "key": "notifications.fieldFix.detail.csPendingDraft",
+        "en": "Draft — still being prepared or awaiting release from CS.",
+        "old": "Entwurf — wird noch bearbeitet oder wartet auf Freigabe durch CS.",
+        "new": "Entwurf – wird noch bearbeitet oder wartet auf Freigabe durch CS."
+      },
+      {
+        "key": "notifications.fieldFix.detail.csAtCs",
+        "en": "At CS — ready to be released to RO when regions are chosen.",
+        "old": "Bei CS — kann an RO freigegeben werden, sobald Regionen gewählt sind.",
+        "new": "Bei CS – kann an RC freigegeben werden, sobald Regionen gewählt sind."
+      },
+      {
+        "key": "notifications.fieldFix.detail.csComplete",
+        "en": "CS stage complete — notification has moved to RO or beyond.",
+        "old": "CS abgeschlossen — Benachrichtigung ist an RO oder weitergegeben.",
+        "new": "CS abgeschlossen – Benachrichtigung wurde an RC oder weiter übergeben."
+      },
+      {
+        "key": "notifications.fieldFix.detail.csNoReleaseRow",
+        "en": "No separate “to CS” release record (common for Field Fix–originated notifications).",
+        "old": "Kein separater 'an CS'-Freigabeeintrag (üblich bei Field-Fix-Benachrichtigungen).",
+        "new": "Kein separater „an CS“-Freigabeeintrag (üblich bei Field-Fix-Benachrichtigungen)."
+      },
+      {
+        "key": "notifications.fieldFix.detail.roHasRows",
+        "en": "RO release history for this notification:",
+        "old": "RO-Freigabeverlauf:",
+        "new": "RC-Freigabeverlauf für diese Benachrichtigung:"
+      },
+      {
+        "key": "notifications.fieldFix.detail.gdHasRows",
+        "en": "GD release history for this notification:",
+        "old": "GD-Freigabeverlauf:",
+        "new": "GD-Freigabeverlauf für diese Benachrichtigung:"
+      },
+      {
+        "key": "notifications.create.sendToCsBody",
+        "en": "Release this notification to all CS users? This matches the Send action on your list.",
+        "old": "Diese Benachrichtigung an alle CS-Benutzer freigeben? Entspricht der Senden-Aktion in Ihrer Liste.",
+        "new": "Diese Benachrichtigung an alle CS-Benutzer freigeben? Entspricht der Aktion 'Senden' in Ihrer Liste."
+      },
+      {
+        "key": "notifications.create.selectType",
+        "en": "Select type...",
+        "old": "Typ wählen...",
+        "new": "Typ wählen…"
+      },
+      {
+        "key": "notifications.create.selectTeam",
+        "en": "Select team...",
+        "old": "Team wählen...",
+        "new": "Team wählen…"
+      },
+      {
+        "key": "notifications.create.validation.englishRichRequired",
+        "en": "English notification content is required when adding rich content.",
+        "old": "Englischer Inhalt ist erforderlich, wenn Rich-Content hinzugefügt wird.",
+        "new": "Englischsprachiger Inhalt ist erforderlich, wenn Rich-Content hinzugefügt wird."
+      },
+      {
+        "key": "notifications.create.validation.englishWhenLanguages",
+        "en": "English notification content is required when additional languages are selected (other languages are translated from English when you save or send).",
+        "old": "Englischer Inhalt ist erforderlich, wenn weitere Sprachen gewählt sind (andere Sprachen werden beim Speichern/Senden übersetzt).",
+        "new": "Englischsprachiger Inhalt ist erforderlich, wenn weitere Sprachen ausgewählt sind (andere Sprachen werden beim Speichern/Senden übersetzt)."
+      },
+      {
+        "key": "notifications.create.errors.englishWhenOptional",
+        "en": "English notification content is required when additional languages are selected.",
+        "old": "Englischer Inhalt ist erforderlich, wenn weitere Sprachen gewählt sind.",
+        "new": "Englischsprachiger Inhalt ist erforderlich, wenn weitere Sprachen ausgewählt sind."
+      },
+      {
+        "key": "notifications.create.errors.translationMissing",
+        "en": "Could not obtain translation for: {{labels}}. Try again, use “Translate to selected languages” to preview, or enter those languages manually.",
+        "old": "Übersetzung nicht erhalten für: {{labels}}. Erneut versuchen, 'In gewählte Sprachen übersetzen' nutzen oder manuell eingeben.",
+        "new": "Übersetzung für Folgendes nicht verfügbar: {{labels}}. Erneut versuchen, 'In gewählte Sprachen übersetzen' verwenden oder manuell eingeben."
+      },
+      {
+        "key": "notifications.create.failedSave",
+        "en": "Failed to save notification",
+        "old": "Speichern fehlgeschlagen",
+        "new": "Benachrichtigung konnte nicht gespeichert werden"
+      },
+      {
+        "key": "notifications.create.failedSend",
+        "en": "Failed to send notification",
+        "old": "Senden fehlgeschlagen",
+        "new": "Benachrichtigung konnte nicht gesendet werden"
+      },
+      {
+        "key": "notifications.richEditor.placeholder",
+        "en": "Enter notification body...",
+        "old": "Benachrichtigungstext eingeben...",
+        "new": "Benachrichtigungstext eingeben…"
+      },
+      {
+        "key": "notifications.multilocale.hint",
+        "en": "English is always included. Check other languages to store those locales—empty tabs are filled automatically from English when you save or send (Azure Translator). Use the Translate button anytime to preview or edit before sending.",
+        "old": "Englisch ist immer enthalten. Weitere Sprachen anhaken — leere Tabs werden beim Speichern/Senden automatisch aus dem Englischen gefüllt (Azure Translator). Übersetzen-Button jederzeit nutzen.",
+        "new": "Englisch ist immer enthalten. Weitere Sprachen anhaken – leere Registerkarten werden beim Speichern/Senden automatisch aus dem Englischen übersetzt (Azure Translator). Die Schaltfläche 'Übersetzen' kann jederzeit verwendet werden."
+      },
+      {
+        "key": "notifications.vin.dropHint",
+        "en": "Drop Excel file here or click to browse",
+        "old": "Excel-Datei hier ablegen oder klicken",
+        "new": "Excel-Datei hier ablegen oder zum Durchsuchen klicken"
+      },
+      {
+        "key": "notifications.document.formatDefault",
+        "en": "PDF, DOCX, images, or any document type",
+        "old": "PDF, DOCX, Bilder oder andere Dokumente",
+        "new": "PDF, DOCX, Bilder oder beliebige andere Dokumenttypen"
+      },
+      {
+        "key": "notifications.timeline.qmCreated",
+        "en": "QM Created",
+        "old": "QM erstellt",
+        "new": "Von QM erstellt"
+      },
+      {
+        "key": "notifications.bell.markAllRead",
+        "en": "Mark all read",
+        "old": "Alle als gelesen",
+        "new": "Alle als gelesen markieren"
+      },
+      {
+        "key": "notifications.bell.viewAll",
+        "en": "View all notifications",
+        "old": "Alle Benachrichtigungen",
+        "new": "Alle Benachrichtigungen anzeigen"
+      },
+      {
+        "key": "fieldFix.accordionTimeline",
+        "en": "Timeline",
+        "old": "Timeline",
+        "new": "Zeitplan"
+      },
+      {
+        "key": "fieldFix.addMore",
+        "en": "Add another step",
+        "old": "Weitere hinzufügen",
+        "new": "Weiteren Schritt hinzufügen"
+      },
+      {
+        "key": "fieldFix.autoPopulatedByCft",
+        "en": "Auto-populated from CFT",
+        "old": "Automatisch von CFT befüllt",
+        "new": "Automatisch aus CFT übernommen"
+      },
+      {
+        "key": "fieldFix.closeAddPartAria",
+        "en": "Close add part dialog",
+        "old": "Dialogfeld zum Hinzufügen eines Teils schließen",
+        "new": "Teilhinzufügen-Dialog schließen"
+      },
+      {
+        "key": "fieldFix.coverLetter",
+        "en": "Cover letter",
+        "old": "Anschreiben",
+        "new": "Begleitschreiben"
+      },
+      {
+        "key": "fieldFix.dateRangePlaceholder",
+        "en": "Production date range",
+        "old": "Produktionsdatumsbereich",
+        "new": "Produktionsdatumszeitraum"
+      },
+      {
+        "key": "fieldFix.directReturnTooltip",
+        "en": "Direct release is available when this field fix was returned by a region.",
+        "old": "Die Direktfreigabe ist verfügbar, wenn dieser Field Fix von einer Region zurückgegeben wurde.",
+        "new": "Die Direktfreigabe ist verfügbar, wenn eine Region diesen Field Fix zurückgegeben hat."
+      },
+      {
+        "key": "fieldFix.fixBeforeRegistration",
+        "en": "Fix before registration",
+        "old": "Behebung vor der Registrierung",
+        "new": "Behebung vor der Erstzulassung"
+      },
+      {
+        "key": "fieldFix.generateDocumentsBtn",
+        "en": "Generate documents",
+        "old": "Dokumente erstellen",
+        "new": "Dokumente generieren"
+      },
+      {
+        "key": "fieldFix.generateDocumentsHint",
+        "en": "Preview cover letter and work order before release.",
+        "old": "Vorschau des Anschreibens und des Arbeitsauftrags vor der Freigabe.",
+        "new": "Vorschau des Begleitschreibens und des Arbeitsauftrags vor der Freigabe."
+      },
+      {
+        "key": "fieldFix.generateDocumentsTitle",
+        "en": "Generate documents",
+        "old": "Dokumente erstellen",
+        "new": "Dokumente generieren"
+      },
+      {
+        "key": "fieldFix.kitViewList",
+        "en": "View kit list",
+        "old": "Kit-Liste anzeigen",
+        "new": "Kit-Teileliste anzeigen"
+      },
+      {
+        "key": "fieldFix.labelFailureDesc",
+        "en": "Failure / work description",
+        "old": "Ausfall / Arbeitsbeschreibung",
+        "new": "Störung / Arbeitsbeschreibung"
+      },
+      {
+        "key": "fieldFix.labelFfUnits",
+        "en": "Field fix units",
+        "old": "Field Fix Units",
+        "new": "Field-Fix-Einheiten"
+      },
+      {
+        "key": "fieldFix.labelPartNumber",
+        "en": "Part numbers",
+        "old": "Artikelnummern",
+        "new": "Teilenummern"
+      },
+      {
+        "key": "fieldFix.noVinMatchFilters",
+        "en": "No VINs match the current filters.",
+        "old": "Keine VINs stimmen mit den aktuellen Filtern überein.",
+        "new": "Keine VINs entsprechen den aktuellen Filterkriterien."
+      },
+      {
+        "key": "fieldFix.phLaborTime",
+        "en": "e.g. 1.5",
+        "old": "z.B. 1,5",
+        "new": "z. B. 1,5"
+      },
+      {
+        "key": "fieldFix.phPartDescription",
+        "en": "Part description",
+        "old": "Artikelbezeichnung",
+        "new": "Teilebeschreibung"
+      },
+      {
+        "key": "fieldFix.phPartNumberExample",
+        "en": "e.g. A9060101234",
+        "old": "z.B. A9060101234",
+        "new": "z. B. A9060101234"
+      },
+      {
+        "key": "fieldFix.phWorkSummary",
+        "en": "Brief work summary",
+        "old": "Kurze Zusammenfassung der Arbeit",
+        "new": "Kurze Arbeitszusammenfassung"
+      },
+      {
+        "key": "fieldFix.sectionTimeline",
+        "en": "Timeline",
+        "old": "Timeline",
+        "new": "Zeitplan"
+      },
+      {
+        "key": "fieldFix.step4Heading",
+        "en": "Review & release",
+        "old": "Prüfung und Überarbeitung",
+        "new": "Prüfung und Freigabe"
+      },
+      {
+        "key": "fieldFix.syncDzsTitle",
+        "en": "Falcon / DZS sync preview",
+        "old": "Falcon / DZS Sync-Vorschau",
+        "new": "Falcon/DZS-Synchronisierungsvorschau"
+      },
+      {
+        "key": "fieldFix.thProcedure",
+        "en": "Procedure",
+        "old": "Eingriff",
+        "new": "Vorgehensweise"
+      },
+      {
+        "key": "fieldFix.totalKitParts",
+        "en": "Total kit parts",
+        "old": "Summe Kit-Teile",
+        "new": "Summe der Kit-Teile"
+      },
+      {
+        "key": "fieldFix.totalVinsLabel",
+        "en": "Total VINs:",
+        "old": "Summe VINs:",
+        "new": "Summe der VINs:"
+      },
+      {
+        "key": "fieldFix.totalVinsUploaded",
+        "en": "Total rows uploaded",
+        "old": "Gesamtzahl der hochgeladenen Zeilen",
+        "new": "Hochgeladene Zeilen gesamt"
+      },
+      {
+        "key": "fieldFix.vinDataPreviewTitle",
+        "en": "VIN data preview",
+        "old": "Datenvorschau",
+        "new": "VIN-Datenvorschau"
+      },
+      {
+        "key": "fieldFix.vinListValidationHint",
+        "en": "Validate uploaded VINs against master data before continuing.",
+        "old": "Validieren Sie hochgeladene VINs anhand von Stammdaten, bevor Sie fortfahren.",
+        "new": "Validieren Sie die hochgeladenen VINs anhand der Stammdaten, bevor Sie fortfahren."
+      },
+      {
+        "key": "fieldFix.detailApproveTooltipDisabled",
+        "en": "Approve option will be enabled after all required document signatures are completed",
+        "old": "Genehmigen ist erst verfügbar, wenn alle erforderlichen Dokumentensignaturen abgeschlossen sind",
+        "new": "Die Schaltfläche 'Genehmigen' wird verfügbar, sobald alle erforderlichen Dokumentunterschriften vorliegen"
+      },
+      {
+        "key": "fieldFix.detailSystemGenDocsDesc",
+        "en": "Auto-generated Cover Letter and Work Order",
+        "old": "Automatisch erzeugtes Anschreiben und Arbeitsauftrag",
+        "new": "Automatisch erstelltes Begleitschreiben und Arbeitsauftrag"
+      },
+      {
+        "key": "fieldFix.overviewDescriptionOfFailure",
+        "en": "Description of Failure",
+        "old": "Beschreibung der Störung",
+        "new": "Störungsbeschreibung"
+      },
+      {
+        "key": "fieldFix.cshqWizardStep2",
+        "en": "Document Preferences and Affected Regions",
+        "old": "Dokumenteinstellungen und betroffene Regionen",
+        "new": "Dokumentpräferenzen und betroffene Regionen"
+      },
+      {
+        "key": "fieldFix.roVinDetailsIntro",
+        "en": "VIN details and countries mapped to this field fix. Use export for full list.",
+        "old": "VIN-Details und diesem Field Fix zugeordnete Länder. Für die vollständige Liste exportieren.",
+        "new": "VIN-Details und diesem Field Fix zugeordnete Länder. Vollständige Liste über 'Exportieren' abrufen."
+      },
+      {
+        "key": "fieldFix.roQmDocumentsDesc",
+        "en": "Cover Letter and Work Order from QM",
+        "old": "Anschreiben und Arbeitsauftrag vom QM",
+        "new": "Begleitschreiben und Arbeitsauftrag vom QM"
+      },
+      {
+        "key": "fieldFix.roNoCountriesFound",
+        "en": "No countries found on VINs for this region scope. Check VIN country/region data or pick a different region in the header.",
+        "old": "Keine Länder in den VINs für diesen Regionsumfang gefunden. Prüfen Sie Länder-/Regionsdaten der VINs oder wählen Sie eine andere Region in der Kopfzeile.",
+        "new": "Keine Länder in den VINs für diesen Regionsbereich gefunden. Prüfen Sie die Länder-/Regionsdaten der VINs oder wählen Sie eine andere Region in der Kopfzeile."
+      },
+      {
+        "key": "fieldFix.roClickOrDragFiles",
+        "en": "Click or drag files",
+        "old": "Klicken oder Dateien ziehen",
+        "new": "Klicken oder Dateien hier ablegen"
+      },
+      {
+        "key": "fieldFix.listLoading",
+        "en": "Loading field fixes...",
+        "old": "Field Fixes werden geladen…",
+        "new": "Field-Fixes werden geladen…"
+      },
+      {
+        "key": "fieldFix.filtersNarrowHint",
+        "en": "Narrow the table by type and status.",
+        "old": "Tabelle nach Typ und Status eingrenzen.",
+        "new": "Tabelle nach Typ und Status einschränken."
+      },
+      {
+        "key": "fieldFix.thVinAffected",
+        "en": "VIN Affected",
+        "old": "Betroffene VIN",
+        "new": "Betroffene VINs"
+      },
+      {
+        "key": "fieldFix.thVinCompleted",
+        "en": "VIN Completed",
+        "old": "VIN abgeschlossen",
+        "new": "VINs abgeschlossen"
+      },
+      {
+        "key": "fieldFix.thPendingVins",
+        "en": "Pending VINs",
+        "old": "Ausstehende VIN",
+        "new": "Ausstehende VINs"
+      },
+      {
+        "key": "fieldFix.thOnHoldVins",
+        "en": "On Hold VINs",
+        "old": "VIN zurückgestellt",
+        "new": "VINs zurückgestellt"
+      },
+      {
+        "key": "dashboard.regionCenter",
+        "en": "Region / center",
+        "old": "Region / Center",
+        "new": "Region / Zentrum"
+      },
+      {
+        "key": "dashboard.selectRegionCenter",
+        "en": "Select region / center",
+        "old": "Region / Center wählen",
+        "new": "Region / Zentrum wählen"
+      },
+      {
+        "key": "dashboard.qmReleaseRange",
+        "en": "QM release date range",
+        "old": "QM-Freigabedatum (Zeitraum)",
+        "new": "QM-Freigabezeitraum"
+      },
+      {
+        "key": "dashboard.releasedToMarket",
+        "en": "Released to market",
+        "old": "Auf den Markt gebracht",
+        "new": "Am Markt freigegeben"
+      },
+      {
+        "key": "dashboard.yetToStart",
+        "en": "Yet to start",
+        "old": "Noch nicht gestartet",
+        "new": "Nicht begonnen"
+      },
+      {
+        "key": "pages.mapping.tabGeneralDistributors",
+        "en": "General Distributors",
+        "old": "Generalverteiler",
+        "new": "Generalvertrieb"
+      },
+      {
+        "key": "userManagement.passwordMinLength",
+        "en": "Password must be at least 6 characters",
+        "old": "Passwort muss mindestens 6 Zeichen haben",
+        "new": "Das Passwort muss mindestens 6 Zeichen enthalten"
+      },
+      {
+        "key": "userManagement.enterIamShortId",
+        "en": "Enter IAM Short ID",
+        "old": "IAM Short ID eingeben",
+        "new": "IAM-Kurzkennung eingeben"
+      },
+      {
+        "key": "userManagement.leaveBlankToKeepCurrent",
+        "en": "Leave blank to keep current password",
+        "old": "Leer lassen, um das aktuelle Passwort zu behalten",
+        "new": "Leer lassen, um das aktuelle Passwort beizubehalten"
+      },
+      {
+        "key": "codeGeneration.listFilterHint",
+        "en": "Refine by column: use the filter icon next to each column header for WSC, kit part, country, model, and more.",
+        "old": "Verfeinern Sie per Spalte: Nutzen Sie das Filtersymbol neben den Spaltenüberschriften für WSC, Kit-Teil, Land, Modell und mehr.",
+        "new": "Spaltenfilterung: Nutzen Sie das Filtersymbol neben den Spaltenüberschriften für WSC, Kit-Teil, Land, Modell und mehr."
+      },
+      {
+        "key": "codeGeneration.formGenerateCodes",
+        "en": "Generate Codes",
+        "old": "Codes erzeugen",
+        "new": "Codes generieren"
+      },
+      {
+        "key": "codeGeneration.formSaveDraftTitle",
+        "en": "Save as draft to lock in generated codes and preserve details",
+        "old": "Als Entwurf speichern, um die erzeugten Codes zu übernehmen und Details zu bewahren",
+        "new": "Als Entwurf speichern, um die erzeugten Codes zu sichern und Details beizubehalten"
+      },
+      {
+        "key": "codeGeneration.kitModalFfUnits",
+        "en": "No. of FF Units",
+        "old": "Anz. FF-Einheiten",
+        "new": "Anz. FF-Einh."
+      },
+      {
+        "key": "codeGeneration.kitModalGenerate",
+        "en": "Generate",
+        "old": "Erzeugen",
+        "new": "Generieren"
+      },
+      {
+        "key": "documents.types.coverLetter",
+        "en": "Cover letter",
+        "old": "Anschreiben",
+        "new": "Begleitschreiben"
+      }
+    ],
+    "it": [
+      {
+        "key": "header.searchPlaceholder",
+        "en": "Search by VIN number...",
+        "old": "Cerca per numero telaio (VIN)...",
+        "new": "Cerca per numero VIN…"
+      },
+      {
+        "key": "sidebar.appTitle",
+        "en": "Field Fix Portal",
+        "old": "Field Fix Portal",
+        "new": "Portale field fix"
+      },
+      {
+        "key": "nav.fieldFix",
+        "en": "Field Fix",
+        "old": "Interventi Field Fix",
+        "new": "Field Fix"
+      },
+      {
+        "key": "universalSearch.filters.title",
+        "en": "Filters",
+        "old": "Filtri",
+        "new": "Mostra/nascondi filtri"
+      },
+      {
+        "key": "auth.title",
+        "en": "Field Fix Portal",
+        "old": "Field Fix Portal",
+        "new": "Portale field fix"
+      },
+      {
+        "key": "notifications.common.loading",
+        "en": "Loading...",
+        "old": "Caricamento...",
+        "new": "Caricamento…"
+      },
+      {
+        "key": "notifications.detail.vinListTableEmpty",
+        "en": "No VIN rows stored for this notification. You can still download the uploaded Excel file above.",
+        "old": "Nessuna riga VIN salvata per questa notifica. Puoi comunque scaricare il file Excel caricato sopra.",
+        "new": "Nessuna riga VIN salvata per questa notifica. È comunque possibile scaricare il file Excel caricato in precedenza."
+      },
+      {
+        "key": "notifications.detail.alertReleasedCs",
+        "en": "Released to {{count}} CS user(s)",
+        "old": "Rilasciato a {{count}} utente/i CS",
+        "new": "Rilasciato a {{count}} utente/i di CS"
+      },
+      {
+        "key": "notifications.detail.alertReleasedRo",
+        "en": "Released to {{count}} RO user(s)",
+        "old": "Rilasciato a {{count}} utente/i RO",
+        "new": "Rilasciato a {{count}} utente/i di RC"
+      },
+      {
+        "key": "notifications.detail.alertReleasedGd",
+        "en": "Released to {{count}} GD user(s)",
+        "old": "Rilasciato a {{count}} utente/i GD",
+        "new": "Rilasciato a {{count}} utente/i di GD"
+      },
+      {
+        "key": "notifications.fieldFix.sendingFlow",
+        "en": "Saving and continuing…",
+        "old": "Salvataggio e continuazione…",
+        "new": "Salvataggio in corso…"
+      },
+      {
+        "key": "notifications.fieldFix.detail.timelineGd",
+        "en": "GD received",
+        "old": "Ricevuto GD",
+        "new": "Ricevuto da GD"
+      },
+      {
+        "key": "notifications.fieldFix.detail.gdSectionTitle",
+        "en": "GD received",
+        "old": "Ricevuto GD",
+        "new": "Ricevuto da GD"
+      },
+      {
+        "key": "notifications.fieldFix.detail.csNoReleaseRow",
+        "en": "No separate “to CS” release record (common for Field Fix–originated notifications).",
+        "old": "Nessun record di rilascio «verso CS» (comune per notifiche Field Fix).",
+        "new": "Nessun record di rilascio «verso CS» (comune per notifiche field fix)."
+      },
+      {
+        "key": "notifications.fieldFix.detail.roHasRows",
+        "en": "RO release history for this notification:",
+        "old": "Cronologia rilasci a RO:",
+        "new": "Cronologia rilasci a RC per questa notifica:"
+      },
+      {
+        "key": "notifications.fieldFix.detail.gdHasRows",
+        "en": "GD release history for this notification:",
+        "old": "Cronologia rilasci a GD:",
+        "new": "Cronologia rilasci a GD per questa notifica:"
+      },
+      {
+        "key": "notifications.fieldFix.detail.wrongFieldFix",
+        "en": "This notification does not belong to the current field fix.",
+        "old": "Questa notifica non appartiene al field fix corrente.",
+        "new": "Questa notifica non appartiene al field fix in corso."
+      },
+      {
+        "key": "notifications.modalRo.step1Label",
+        "en": "Notification summary (step 1 of 2)",
+        "old": "Riepilogo (passo 1 di 2)",
+        "new": "Riepilogo (passaggio 1 di 2)"
+      },
+      {
+        "key": "notifications.modalRo.step2Label",
+        "en": "Select recipients — regions (step 2 of 2)",
+        "old": "Destinatari — regioni (passo 2 di 2)",
+        "new": "Destinatari — regioni (passaggio 2 di 2)"
+      },
+      {
+        "key": "notifications.modalGd.step1Label",
+        "en": "Notification summary (step 1 of 2)",
+        "old": "Riepilogo (passo 1 di 2)",
+        "new": "Riepilogo (passaggio 1 di 2)"
+      },
+      {
+        "key": "notifications.modalGd.step2Label",
+        "en": "Select recipients — countries (step 2 of 2)",
+        "old": "Destinatari — paesi (passo 2 di 2)",
+        "new": "Destinatari — paesi (passaggio 2 di 2)"
+      },
+      {
+        "key": "notifications.create.selectType",
+        "en": "Select type...",
+        "old": "Seleziona tipo...",
+        "new": "Seleziona tipo…"
+      },
+      {
+        "key": "notifications.create.selectTeam",
+        "en": "Select team...",
+        "old": "Seleziona team...",
+        "new": "Seleziona team…"
+      },
+      {
+        "key": "notifications.create.failureDescPlaceholder",
+        "en": "Enter Failure Description",
+        "old": "Inserisci descrizione",
+        "new": "Inserisci la descrizione del guasto"
+      },
+      {
+        "key": "notifications.create.translating",
+        "en": "Translating…",
+        "old": "Traduzione…",
+        "new": "Traduzione in corso…"
+      },
+      {
+        "key": "notifications.create.validation.englishRichRequired",
+        "en": "English notification content is required when adding rich content.",
+        "old": "Contenuto inglese obbligatorio con contenuto ricco.",
+        "new": "Il contenuto in inglese è obbligatorio quando si aggiunge contenuto avanzato."
+      },
+      {
+        "key": "notifications.create.validation.englishWhenLanguages",
+        "en": "English notification content is required when additional languages are selected (other languages are translated from English when you save or send).",
+        "old": "Contenuto inglese obbligatorio se sono selezionate altre lingue.",
+        "new": "Il contenuto in inglese è obbligatorio se sono selezionate altre lingue."
+      },
+      {
+        "key": "notifications.create.errors.englishWhenOptional",
+        "en": "English notification content is required when additional languages are selected.",
+        "old": "Contenuto inglese obbligatorio con lingue aggiuntive.",
+        "new": "Il contenuto in inglese è obbligatorio quando sono selezionate lingue aggiuntive."
+      },
+      {
+        "key": "notifications.create.errors.translationUnavailable",
+        "en": "Translation service is not available. Uncheck additional languages or configure Azure Translator on the server.",
+        "old": "Servizio traduzione non disponibile. Deseleziona lingue o configura Azure Translator.",
+        "new": "Servizio di traduzione non disponibile. Deseleziona le lingue aggiuntive o configura Azure Translator sul server."
+      },
+      {
+        "key": "notifications.create.errors.translationMissing",
+        "en": "Could not obtain translation for: {{labels}}. Try again, use “Translate to selected languages” to preview, or enter those languages manually.",
+        "old": "Traduzione non ottenuta per: {{labels}}. Riprova o inserisci manualmente.",
+        "new": "Impossibile ottenere la traduzione per: {{labels}}. Riprova o inseriscile manualmente."
+      },
+      {
+        "key": "notifications.create.failedSave",
+        "en": "Failed to save notification",
+        "old": "Salvataggio non riuscito",
+        "new": "Impossibile salvare la notifica"
+      },
+      {
+        "key": "notifications.create.failedSend",
+        "en": "Failed to send notification",
+        "old": "Invio non riuscito",
+        "new": "Impossibile inviare la notifica"
+      },
+      {
+        "key": "notifications.richEditor.placeholder",
+        "en": "Enter notification body...",
+        "old": "Inserisci il testo della notifica...",
+        "new": "Inserisci il testo della notifica…"
+      },
+      {
+        "key": "notifications.multilocale.languagesLabel",
+        "en": "Languages for notification content",
+        "old": "Lingue del contenuto",
+        "new": "Lingue del contenuto della notifica"
+      },
+      {
+        "key": "notifications.multilocale.hint",
+        "en": "English is always included. Check other languages to store those locales—empty tabs are filled automatically from English when you save or send (Azure Translator). Use the Translate button anytime to preview or edit before sending.",
+        "old": "L’inglese è sempre incluso. Spunta altre lingue; le schede vuote si riempiono dall’inglese al salvataggio o invio (Azure Translator).",
+        "new": "L’inglese è sempre incluso. Spunta altre lingue; le schede vuote vengono riempite automaticamente dall’inglese al salvataggio o all’invio (Azure Translator)."
+      },
+      {
+        "key": "notifications.vin.dropHint",
+        "en": "Drop Excel file here or click to browse",
+        "old": "Trascina Excel qui o clicca",
+        "new": "Trascina il file Excel qui o fai clic per sfogliare"
+      },
+      {
+        "key": "notifications.document.formatDefault",
+        "en": "PDF, DOCX, images, or any document type",
+        "old": "PDF, DOCX, immagini o altri",
+        "new": "PDF, DOCX, immagini o qualsiasi tipo di documento"
+      },
+      {
+        "key": "notifications.timeline.qmCreated",
+        "en": "QM Created",
+        "old": "Creato QM",
+        "new": "Creato da QM"
+      },
+      {
+        "key": "notifications.bell.viewAll",
+        "en": "View all notifications",
+        "old": "Tutte le notifiche",
+        "new": "Visualizza tutte le notifiche"
+      },
+      {
+        "key": "fieldFix.accordionTimeline",
+        "en": "Timeline",
+        "old": "Sequenza temporale",
+        "new": "Cronoprogramma"
+      },
+      {
+        "key": "fieldFix.addMore",
+        "en": "Add another step",
+        "old": "Aggiungere un altro passaggio",
+        "new": "Aggiungi un altro passaggio"
+      },
+      {
+        "key": "fieldFix.autoGeneratedTitle",
+        "en": "CFT details",
+        "old": "Dettagli CFT",
+        "new": "Dettagli del CFT"
+      },
+      {
+        "key": "fieldFix.autoPopulatedByCft",
+        "en": "Auto-populated from CFT",
+        "old": "Compilato automaticamente da CFT",
+        "new": "Compilato automaticamente dal CFT"
+      },
+      {
+        "key": "fieldFix.billableParts",
+        "en": "Billable parts",
+        "old": "Componenti fatturabili",
+        "new": "Parti fatturabili"
+      },
+      {
+        "key": "fieldFix.closeAddPartAria",
+        "en": "Close add part dialog",
+        "old": "Chiudi la finestra di dialogo Aggiungi parte",
+        "new": "Chiudi la finestra di dialogo per aggiungere una parte"
+      },
+      {
+        "key": "fieldFix.confirmSyncBody",
+        "en": "Apply this sync to Falcon? This may update regional data.",
+        "old": "Applicare questa sincronizzazione a Falcon? Ciò potrebbe aggiornare i dati regionali.",
+        "new": "Applicare questa sincronizzazione a Falcon? Questa operazione potrebbe aggiornare i dati regionali."
+      },
+      {
+        "key": "fieldFix.coverLetter",
+        "en": "Cover letter",
+        "old": "Lettera di presentazione",
+        "new": "Lettera di accompagnamento"
+      },
+      {
+        "key": "fieldFix.createTitle",
+        "en": "Create Field Fix",
+        "old": "Crea Field Fix",
+        "new": "Crea field fix"
+      },
+      {
+        "key": "fieldFix.directReturnTooltip",
+        "en": "Direct release is available when this field fix was returned by a region.",
+        "old": "Il rilascio diretto è disponibile quando questa correzione di campo è stata restituita da una regione.",
+        "new": "Il rilascio diretto è disponibile quando questa field fix è stata restituita da una regione."
+      },
+      {
+        "key": "fieldFix.dtFieldFixName",
+        "en": "Field fix name",
+        "old": "Nome correzione di campo",
+        "new": "Nome field fix"
+      },
+      {
+        "key": "fieldFix.dtSeverity",
+        "en": "Severity",
+        "old": "Severità",
+        "new": "Gravità"
+      },
+      {
+        "key": "fieldFix.fixBeforeRegistration",
+        "en": "Fix before registration",
+        "old": "Correggi prima della registrazione",
+        "new": "Correggi prima dell'immatricolazione"
+      },
+      {
+        "key": "fieldFix.generateDocumentsHint",
+        "en": "Preview cover letter and work order before release.",
+        "old": "Anteprima lettera di presentazione e ordine di lavoro prima del rilascio.",
+        "new": "Anteprima lettera di accompagnamento e ordine di lavoro prima del rilascio."
+      },
+      {
+        "key": "fieldFix.invalidVinCount",
+        "en": "{{count}} invalid VIN(s)",
+        "old": "{{count}} Vin non validi",
+        "new": "{{count}} VIN non validi"
+      },
+      {
+        "key": "fieldFix.kitPartList",
+        "en": "Kit parts",
+        "old": "Kit di parti",
+        "new": "Parti del kit"
+      },
+      {
+        "key": "fieldFix.labelFfUnits",
+        "en": "Field fix units",
+        "old": "Unità di riparazione sul campo",
+        "new": "Unità field fix"
+      },
+      {
+        "key": "fieldFix.labelFieldFixName",
+        "en": "Field fix name",
+        "old": "Nome correzione di campo",
+        "new": "Nome field fix"
+      },
+      {
+        "key": "fieldFix.labelSeverity",
+        "en": "Severity",
+        "old": "Severità",
+        "new": "Gravità"
+      },
+      {
+        "key": "fieldFix.labelWorkSummary",
+        "en": "Work summary",
+        "old": "Riepilogo lavoro:",
+        "new": "Riepilogo lavoro"
+      },
+      {
+        "key": "fieldFix.lastSaved",
+        "en": "Last saved:",
+        "old": "Data ultimo salvataggio:",
+        "new": "Data dell'ultimo salvataggio:"
+      },
+      {
+        "key": "fieldFix.loadingPreview",
+        "en": "Loading preview…",
+        "old": "Caricamento anteprima...",
+        "new": "Caricamento anteprima…"
+      },
+      {
+        "key": "fieldFix.noCountriesMapped",
+        "en": "No countries mapped",
+        "old": "Nessun paese mappato",
+        "new": "Nessun paese associato"
+      },
+      {
+        "key": "fieldFix.noPartsCheckbox",
+        "en": "No parts / not applicable for this field fix",
+        "old": "Nessuna parte / non applicabile per questa correzione di campo",
+        "new": "Nessuna parte / non applicabile per questo field fix"
+      },
+      {
+        "key": "fieldFix.noReturnTitle",
+        "en": "Return history required for direct release",
+        "old": "Cronologia dei resi richiesta per il rilascio diretto",
+        "new": "Cronologia restituzioni richiesta per il rilascio diretto"
+      },
+      {
+        "key": "fieldFix.noVinMatchFilters",
+        "en": "No VINs match the current filters.",
+        "old": "Nessun Vin corrisponde ai filtri correnti.",
+        "new": "Nessun VIN corrisponde ai filtri correnti."
+      },
+      {
+        "key": "fieldFix.orderFOC",
+        "en": "FOC",
+        "old": "gratuito",
+        "new": "FOC"
+      },
+      {
+        "key": "fieldFix.partsNotApplicable",
+        "en": "Parts are marked as not applicable for this field fix.",
+        "old": "Le parti sono contrassegnate come non applicabili per questa correzione di campo.",
+        "new": "Le parti sono contrassegnate come non applicabili per questo field fix."
+      },
+      {
+        "key": "fieldFix.phFieldFixName",
+        "en": "Field fix name",
+        "old": "Nome correzione di campo",
+        "new": "Nome field fix"
+      },
+      {
+        "key": "fieldFix.phSelectOption",
+        "en": "Select option",
+        "old": "Selezionare opzione",
+        "new": "Seleziona opzione"
+      },
+      {
+        "key": "fieldFix.revalidateVins",
+        "en": "Re-validate VINs",
+        "old": "Riconvalida i Vin",
+        "new": "Riconvalida i VIN"
+      },
+      {
+        "key": "fieldFix.sectionTimeline",
+        "en": "Timeline",
+        "old": "Sequenza temporale",
+        "new": "Cronoprogramma"
+      },
+      {
+        "key": "fieldFix.sectionVehicleScope",
+        "en": "Vehicle scope",
+        "old": "Ambito del veicolo",
+        "new": "Perimetro veicoli"
+      },
+      {
+        "key": "fieldFix.severityCritical",
+        "en": "Critical",
+        "old": "Critico",
+        "new": "Critica"
+      },
+      {
+        "key": "fieldFix.step2Heading",
+        "en": "Vehicle scope & parts",
+        "old": "Ambito e parti del veicolo",
+        "new": "Perimetro veicoli e parti"
+      },
+      {
+        "key": "fieldFix.step4Heading",
+        "en": "Review & release",
+        "old": "Rivedi e rilascia",
+        "new": "Revisiona e rilascia"
+      },
+      {
+        "key": "fieldFix.thChildPartNumber",
+        "en": "Child part number",
+        "old": "Codice articolo figlio",
+        "new": "Codice sottoparte"
+      },
+      {
+        "key": "fieldFix.thNoOfParts",
+        "en": "Child parts",
+        "old": "Parti figlie",
+        "new": "Sottoparti"
+      },
+      {
+        "key": "fieldFix.thWscCode",
+        "en": "WSC Code",
+        "old": "Codice WSC",
+        "new": "Codici parte WSC"
+      },
+      {
+        "key": "fieldFix.toastDirectReleaseOnlyReturned",
+        "en": "Direct release is only available when editing a returned field fix.",
+        "old": "Il rilascio diretto è disponibile solo quando si modifica una correzione di campo restituita.",
+        "new": "Il rilascio diretto è disponibile solo durante la modifica di un field fix restituito."
+      },
+      {
+        "key": "fieldFix.toastNoReturnUseApproval",
+        "en": "Use approval release when this field fix was not returned for direct release.",
+        "old": "Utilizzare il rilascio dell'approvazione quando questa correzione sul campo non è stata restituita per il rilascio diretto.",
+        "new": "Utilizzare il rilascio dell'approvazione quando questo field fix non è stata restituita per il rilascio diretto."
+      },
+      {
+        "key": "fieldFix.toastNoVinsPreview",
+        "en": "No VINs are available to preview yet.",
+        "old": "Nessun Vin è ancora disponibile per l'anteprima.",
+        "new": "Nessun VIN è ancora disponibile per l'anteprima."
+      },
+      {
+        "key": "fieldFix.toastSaveFirstForExport",
+        "en": "Save the field fix first to download the validated list export.",
+        "old": "Salvare prima la correzione del campo per scaricare l'esportazione dell'elenco convalidato.",
+        "new": "Salvare prima il field fix per scaricare l'esportazione dell'elenco convalidato."
+      },
+      {
+        "key": "fieldFix.toastTechDocsSaved",
+        "en": "Technical documents saved to cloud storage.",
+        "old": "Documenti tecnici salvati su cloud storage.",
+        "new": "Documenti tecnici salvati nell'archiviazione cloud."
+      },
+      {
+        "key": "fieldFix.totalChildParts",
+        "en": "Child parts",
+        "old": "Parti figlie",
+        "new": "Sottoparti"
+      },
+      {
+        "key": "fieldFix.totalKitPartsShort",
+        "en": "Kit parts",
+        "old": "Kit di parti",
+        "new": "Parti del kit"
+      },
+      {
+        "key": "fieldFix.totalVinsLabel",
+        "en": "Total VINs:",
+        "old": "VIN totali",
+        "new": "VIN totali:"
+      },
+      {
+        "key": "fieldFix.validating",
+        "en": "Validating…",
+        "old": "Convalida in corso...",
+        "new": "Convalida in corso…"
+      },
+      {
+        "key": "fieldFix.vinDataPreviewTitle",
+        "en": "VIN data preview",
+        "old": "Anteprima dei dati",
+        "new": "Anteprima dei dati VIN"
+      },
+      {
+        "key": "fieldFix.vinListValidationHint",
+        "en": "Validate uploaded VINs against master data before continuing.",
+        "old": "Convalida i Vin caricati rispetto ai dati master prima di continuare.",
+        "new": "Convalida i VIN caricati rispetto ai dati master prima di continuare."
+      },
+      {
+        "key": "fieldFix.vinValidatedOk",
+        "en": "All VINs passed validation",
+        "old": "Tutti i Vin hanno superato la convalida",
+        "new": "Tutti i VIN hanno superato la convalida"
+      },
+      {
+        "key": "fieldFix.vinsUploaded",
+        "en": "VINs uploaded",
+        "old": "Vin caricati",
+        "new": "VIN caricati"
+      },
+      {
+        "key": "fieldFix.workSummaryLabel",
+        "en": "Work summary",
+        "old": "Riepilogo lavoro:",
+        "new": "Riepilogo lavoro"
+      },
+      {
+        "key": "fieldFix.toastNoVinsDownload",
+        "en": "No VINs are available to download yet.",
+        "old": "Nessun Vin è ancora disponibile per il download.",
+        "new": "Nessun VIN è ancora disponibile per il download."
+      },
+      {
+        "key": "fieldFix.detailApproveTooltipDisabled",
+        "en": "Approve option will be enabled after all required document signatures are completed",
+        "old": "L’approvazione sarà abilitata dopo il completamento di tutte le firme documentali richieste",
+        "new": "L’opzione Approva sarà disponibile dopo il completamento di tutte le firme documentali richieste"
+      },
+      {
+        "key": "fieldFix.detailReturnDialogBodyCs",
+        "en": "Add remarks (required). The field fix will go to the QM creator’s Returned list. They can edit the campaign and either run the full approval chain again or release directly back to CS.",
+        "old": "Aggiungere note (obbligatorio). Il Field Fix andrà nell’elenco «Restituiti» del creatore QM, che potrà modificare la campagna e ripetere l’intera catena di approvazione oppure rilasciare direttamente al CS.",
+        "new": "Aggiungere note (obbligatorio). Il field fix andrà nell’elenco «Restituiti» del creatore QM, che potrà modificare la campagna e ripetere l’intera catena di approvazione oppure rilasciare direttamente al CS."
+      },
+      {
+        "key": "fieldFix.detailReturnDialogBodyQm",
+        "en": "Add remarks for the return. The field fix will be sent back to the QM creator for edits and re-release.",
+        "old": "Aggiungere note per la restituzione. Il Field Fix verrà inviato al creatore QM per modifiche e nuovo rilascio.",
+        "new": "Aggiungere note per la restituzione. Il field fix verrà inviato al creatore QM per modifiche e nuovo rilascio."
+      },
+      {
+        "key": "fieldFix.cshqWizardStep1",
+        "en": "Field Fix Overview",
+        "old": "Panoramica Field Fix",
+        "new": "Panoramica field fix"
+      },
+      {
+        "key": "fieldFix.cshqReviewTitle",
+        "en": "Review and Update Field Fix Details",
+        "old": "Rivedere e aggiornare i dettagli del Field Fix",
+        "new": "Rivedere e aggiornare i dettagli del field fix"
+      },
+      {
+        "key": "fieldFix.roPipelineOnTrack",
+        "en": "On Track",
+        "old": "In linea",
+        "new": "Nei tempi"
+      },
+      {
+        "key": "fieldFix.roVinDetailsIntro",
+        "en": "VIN details and countries mapped to this field fix. Use export for full list.",
+        "old": "Dettagli VIN e paesi associati a questo Field Fix. Usare l’esportazione per l’elenco completo.",
+        "new": "Dettagli VIN e paesi associati a questo Field Fix. Usare l’opzione Esporta per l’elenco completo."
+      },
+      {
+        "key": "fieldFix.roNoCshqDocsTitle",
+        "en": "No CS-HQ documents generated yet",
+        "old": "Nessun documento CS-HQ generato ancora",
+        "new": "Nessun documento CS-HQ ancora generato"
+      },
+      {
+        "key": "fieldFix.roReleaseToGdModalBody",
+        "en": "Choose which markets in your region scope receive this release. GD users assigned to those countries will see the field fix (no per-user targeting).",
+        "old": "Scegliere quali mercati nell’ambito regionale ricevono questo rilascio. Gli utenti GD assegnati a tali paesi vedranno il Field Fix (nessun targeting per utente).",
+        "new": "Scegliere quali mercati nell’ambito regionale ricevono questo rilascio. Gli utenti GD assegnati a tali paesi vedranno il field fix (nessun targeting per utente)."
+      },
+      {
+        "key": "fieldFix.roCountriesToRelease",
+        "en": "Countries to release",
+        "old": "Paesi da rilasciare",
+        "new": "Paesi destinatari del rilascio"
+      },
+      {
+        "key": "fieldFix.roNoCountriesFound",
+        "en": "No countries found on VINs for this region scope. Check VIN country/region data or pick a different region in the header.",
+        "old": "Nessun paese nei VIN per questa ambito regionale. Verificare paese/regione nei VIN o selezionare un’altra regione nell’intestazione.",
+        "new": "Nessun paese nei VIN per questo ambito regionale. Verificare paese/regione nei VIN o selezionare un’altra regione nell’intestazione."
+      },
+      {
+        "key": "fieldFix.roHoldModalBody",
+        "en": "Add a reason for putting this field fix on hold.",
+        "old": "Indicare il motivo per mettere in attesa questo Field Fix.",
+        "new": "Indicare il motivo per mettere in attesa questo field fix."
+      },
+      {
+        "key": "fieldFix.listTitle",
+        "en": "Field Fix List",
+        "old": "Elenco Field Fix",
+        "new": "Elenco field fix"
+      },
+      {
+        "key": "fieldFix.listLoading",
+        "en": "Loading field fixes...",
+        "old": "Caricamento Field Fix…",
+        "new": "Caricamento field fix…"
+      },
+      {
+        "key": "fieldFix.listGdManagementTitle",
+        "en": "Field Fix Management",
+        "old": "Gestione Field Fix",
+        "new": "Gestione field fix"
+      },
+      {
+        "key": "fieldFix.searchFieldFixName",
+        "en": "Search by Field Fix Name",
+        "old": "Cerca per nome Field Fix",
+        "new": "Cerca per nome field fix"
+      },
+      {
+        "key": "fieldFix.filtersTitle",
+        "en": "Filters",
+        "old": "Filtri",
+        "new": "Mostra/nascondi filtri"
+      },
+      {
+        "key": "fieldFix.filtersNarrowHint",
+        "en": "Narrow the table by type and status.",
+        "old": "Restringi la tabella per tipo e stato.",
+        "new": "Filtra la tabella per tipo e stato."
+      },
+      {
+        "key": "fieldFix.noResultsHint",
+        "en": "Try adjusting your search or filters.",
+        "old": "Modificare la ricerca o i filtri.",
+        "new": "Prova a modificare la ricerca o i filtri."
+      },
+      {
+        "key": "fieldFix.thFieldFixName",
+        "en": "Field Fix Name",
+        "old": "Nome Field Fix",
+        "new": "Nome field fix"
+      },
+      {
+        "key": "fieldFix.thFieldFixType",
+        "en": "Field Fix Type",
+        "old": "Tipo Field Fix",
+        "new": "Tipo field fix"
+      },
+      {
+        "key": "dashboard.newFieldFix",
+        "en": "New Field Fix",
+        "old": "Nuovo Field Fix",
+        "new": "Nuovo field fix"
+      },
+      {
+        "key": "dashboard.filters",
+        "en": "Filters",
+        "old": "Filtri",
+        "new": "Mostra/nascondi filtri"
+      },
+      {
+        "key": "dashboard.fieldFixProgress",
+        "en": "Field fix progress",
+        "old": "Avanzamento Field Fix",
+        "new": "Avanzamento field fix"
+      },
+      {
+        "key": "dashboard.fieldFixType",
+        "en": "Field fix type",
+        "old": "Tipo di Field Fix",
+        "new": "Tipo di field fix"
+      },
+      {
+        "key": "dashboard.qmReleaseRange",
+        "en": "QM release date range",
+        "old": "Intervallo data di rilascio QM",
+        "new": "Intervallo di date di rilascio QM"
+      },
+      {
+        "key": "dashboard.releasedToMarket",
+        "en": "Released to market",
+        "old": "Rilasciato sul mercato",
+        "new": "Immesso sul mercato"
+      },
+      {
+        "key": "userManagement.passwordMinLength",
+        "en": "Password must be at least 6 characters",
+        "old": "La password deve avere almeno 6 caratteri",
+        "new": "La password deve contenere almeno 6 caratteri"
+      },
+      {
+        "key": "userManagement.enterIamShortId",
+        "en": "Enter IAM Short ID",
+        "old": "Inserisci IAM Short ID",
+        "new": "Inserisci l'ID breve IAM"
+      },
+      {
+        "key": "codeGeneration.listFiltersAria",
+        "en": "Filters",
+        "old": "Filtri",
+        "new": "Mostra/nascondi filtri"
+      },
+      {
+        "key": "codeGeneration.listFilterHint",
+        "en": "Refine by column: use the filter icon next to each column header for WSC, kit part, country, model, and more.",
+        "old": "Affina per colonna: usa l’icona filtro accanto a ogni intestazione per WSC, kit, paese, modello e altro.",
+        "new": "Affina per colonna: usa l’icona filtro accanto a ogni intestazione per WSC, parte kit, paese, modello e altro."
+      },
+      {
+        "key": "codeGeneration.listThWscCode",
+        "en": "WSC Code",
+        "old": "Codice WSC",
+        "new": "Codici parte WSC"
+      },
+      {
+        "key": "codeGeneration.kitPartNoDetailsCheckbox",
+        "en": "No part details required in this Field Fix",
+        "old": "Nessun dettaglio parti richiesto per questo Field Fix",
+        "new": "Nessun dettaglio parti richiesto per questo field fix"
+      },
+      {
+        "key": "codeGeneration.kitPartOrderType",
+        "en": "Order Type",
+        "old": "Tipo ordine",
+        "new": "Tipo di ordine"
+      },
+      {
+        "key": "codeGeneration.kitPartSource",
+        "en": "Source",
+        "old": "Fonte di approvvigionamento",
+        "new": "Fonte di approvvigionamento di approvvigionamento"
+      },
+      {
+        "key": "codeGeneration.labelMftbcAccountingOrder",
+        "en": "MFTBC Accounting Order Number",
+        "old": "Numero ordine contabile MFTBC",
+        "new": "Numero di ordine contabile MFTBC"
+      },
+      {
+        "key": "codeGeneration.labelWscCode",
+        "en": "WSC Code",
+        "old": "Codice WSC",
+        "new": "Codici parte WSC"
+      },
+      {
+        "key": "codeGeneration.selectOption",
+        "en": "Select an option",
+        "old": "Selezionare un’opzione",
+        "new": "Seleziona un’opzione"
+      },
+      {
+        "key": "codeGeneration.kitModalOrderType",
+        "en": "Order Type",
+        "old": "Tipo ordine",
+        "new": "Tipo di ordine"
+      },
+      {
+        "key": "codeGeneration.kitModalSource",
+        "en": "Source",
+        "old": "Fonte di approvvigionamento",
+        "new": "Fonte di approvvigionamento di approvvigionamento"
+      },
+      {
+        "key": "codeGeneration.kitModalPartNumberPh",
+        "en": "Part Number *",
+        "old": "Numero parte *",
+        "new": "Numero di parte *"
+      },
+      {
+        "key": "codeGeneration.kitModalChildParts",
+        "en": "Child parts",
+        "old": "Parti figlie",
+        "new": "Sottoparti"
+      },
+      {
+        "key": "codeGeneration.kitModalAddChildParts",
+        "en": "Add child parts",
+        "old": "Aggiungi parti figlie",
+        "new": "Aggiungi sottoparti"
+      },
+      {
+        "key": "codeGeneration.kitModalChildPartLabel",
+        "en": "Child part {{n}}",
+        "old": "Parte figlia {{n}}",
+        "new": "Sottoparte {{n}}"
+      }
+    ],
+    "es": [
+      {
+        "key": "header.searchPlaceholder",
+        "en": "Search by VIN number...",
+        "old": "Buscar por número VIN...",
+        "new": "Buscar por número de VIN…"
+      },
+      {
+        "key": "header.settings",
+        "en": "Settings",
+        "old": "Ajustes",
+        "new": "Configuración"
+      },
+      {
+        "key": "nav.fieldFix",
+        "en": "Field Fix",
+        "old": "Correcciones en campo",
+        "new": "Field fixes"
+      },
+      {
+        "key": "universalSearch.noResultsHint",
+        "en": "Try adjusting your search or filters.",
+        "old": "Intenta ajustar tu búsqueda o filtros.",
+        "new": "Intente ajustar la búsqueda o los filtros."
+      },
+      {
+        "key": "notifications.common.loading",
+        "en": "Loading...",
+        "old": "Cargando...",
+        "new": "Cargando…"
+      },
+      {
+        "key": "notifications.table.cftNo",
+        "en": "CFT No.",
+        "old": "N.º CFT",
+        "new": "N.º de CFT"
+      },
+      {
+        "key": "notifications.status.released_to_cs",
+        "en": "Released to CS",
+        "old": "Publicado a CS",
+        "new": "Publicado en CS"
+      },
+      {
+        "key": "notifications.status.released_to_rc",
+        "en": "Released to RO",
+        "old": "Publicado a RO",
+        "new": "Publicado en RC"
+      },
+      {
+        "key": "notifications.status.partially_released_to_gd",
+        "en": "Partially released to GD",
+        "old": "Parcialmente publicado a GD",
+        "new": "Publicado parcialmente en GD"
+      },
+      {
+        "key": "notifications.pagination.showing",
+        "en": "Showing {{end}} results out of {{total}}",
+        "old": "Mostrando {{end}} de {{total}} resultados",
+        "new": "Mostrando {{end}} resultados de {{total}}"
+      },
+      {
+        "key": "notifications.detail.cftNumber",
+        "en": "CFT Number",
+        "old": "Número CFT",
+        "new": "Número de CFT"
+      },
+      {
+        "key": "notifications.detail.vinCount",
+        "en": "VIN Count",
+        "old": "Recuento VIN",
+        "new": "Recuento de VIN"
+      },
+      {
+        "key": "notifications.detail.vinListTableEmpty",
+        "en": "No VIN rows stored for this notification. You can still download the uploaded Excel file above.",
+        "old": "No hay filas VIN guardadas para esta notificación. Aún puede descargar el archivo Excel cargado arriba.",
+        "new": "No hay filas de VIN almacenadas para esta notificación. Puede descargar igualmente el archivo Excel cargado anteriormente."
+      },
+      {
+        "key": "notifications.detail.releaseToRo",
+        "en": "Release to RO (Select Regions)",
+        "old": "Publicar a RO (seleccionar regiones)",
+        "new": "Publicar en RC (seleccionar regiones)"
+      },
+      {
+        "key": "notifications.detail.releaseToGd",
+        "en": "Release to GD (Select Countries)",
+        "old": "Publicar a GD (seleccionar países)",
+        "new": "Publicar en GD (seleccionar países)"
+      },
+      {
+        "key": "notifications.detail.releasing",
+        "en": "Releasing...",
+        "old": "Publicando...",
+        "new": "Publicando…"
+      },
+      {
+        "key": "notifications.detail.confirmCsBody",
+        "en": "Are you sure you want to release this notification to all CS users?",
+        "old": "¿Publicar esta notificación a todos los usuarios CS?",
+        "new": "¿Publicar esta notificación a todos los usuarios de CS?"
+      },
+      {
+        "key": "notifications.detail.confirmCsSubmit",
+        "en": "Yes, release to CS",
+        "old": "Sí, publicar a CS",
+        "new": "Sí, publicar en CS"
+      },
+      {
+        "key": "notifications.detail.alertReleasedCs",
+        "en": "Released to {{count}} CS user(s)",
+        "old": "Publicado a {{count}} usuario(s) CS",
+        "new": "Publicado a {{count}} usuario(s) de CS"
+      },
+      {
+        "key": "notifications.detail.alertReleasedRo",
+        "en": "Released to {{count}} RO user(s)",
+        "old": "Publicado a {{count}} usuario(s) RO",
+        "new": "Publicado a {{count}} usuario(s) de RC"
+      },
+      {
+        "key": "notifications.detail.alertReleasedGd",
+        "en": "Released to {{count}} GD user(s)",
+        "old": "Publicado a {{count}} usuario(s) GD",
+        "new": "Publicado a {{count}} usuario(s) de GD"
+      },
+      {
+        "key": "notifications.actions.releaseToGD",
+        "en": "Release to GD",
+        "old": "Publicar a GD",
+        "new": "Publicar en GD"
+      },
+      {
+        "key": "notifications.fieldFix.listSendActionGd",
+        "en": "Release to GD",
+        "old": "Publicar a GD",
+        "new": "Publicar en GD"
+      },
+      {
+        "key": "notifications.fieldFix.primarySend",
+        "en": "Save and release to RO",
+        "old": "Guardar y publicar a RO",
+        "new": "Guardar y publicar en RC"
+      },
+      {
+        "key": "notifications.fieldFix.detail.timelineCs",
+        "en": "CS review",
+        "old": "Revisión CS",
+        "new": "Revisión de CS"
+      },
+      {
+        "key": "notifications.fieldFix.detail.csSectionTitle",
+        "en": "CS review",
+        "old": "Revisión CS",
+        "new": "Revisión de CS"
+      },
+      {
+        "key": "notifications.fieldFix.detail.csPendingDraft",
+        "en": "Draft — still being prepared or awaiting release from CS.",
+        "old": "Borrador — aún en preparación o pendiente de publicación desde CS.",
+        "new": "Borrador: aún en preparación o pendiente de publicación desde CS."
+      },
+      {
+        "key": "notifications.fieldFix.detail.csAtCs",
+        "en": "At CS — ready to be released to RO when regions are chosen.",
+        "old": "En CS — listo para publicar a RO al elegir regiones.",
+        "new": "En CS: listo para publicar en RC una vez seleccionadas las regiones."
+      },
+      {
+        "key": "notifications.fieldFix.detail.csComplete",
+        "en": "CS stage complete — notification has moved to RO or beyond.",
+        "old": "Fase CS completada — la notificación pasó a RO o más allá.",
+        "new": "Fase CS completada: la notificación ha pasado a RC o etapas posteriores."
+      },
+      {
+        "key": "notifications.fieldFix.detail.csOther",
+        "en": "Status at CS or earlier in the workflow.",
+        "old": "Estado en CS o antes en el flujo.",
+        "new": "Estado en CS o en etapas anteriores del flujo."
+      },
+      {
+        "key": "notifications.fieldFix.detail.csNoReleaseRow",
+        "en": "No separate “to CS” release record (common for Field Fix–originated notifications).",
+        "old": "Sin registro de publicación «a CS» (habitual en notificaciones originadas en Field Fix).",
+        "new": "Sin registro de publicación «en CS» (habitual en notificaciones originadas en field fix)."
+      },
+      {
+        "key": "notifications.fieldFix.detail.roPending",
+        "en": "Not yet released to RO.",
+        "old": "Aún no publicada a RO.",
+        "new": "Aún no publicada en RC."
+      },
+      {
+        "key": "notifications.fieldFix.detail.roNone",
+        "en": "No RO release recorded for this notification yet.",
+        "old": "Sin publicación a RO registrada.",
+        "new": "Sin publicación en RC registrada."
+      },
+      {
+        "key": "notifications.fieldFix.detail.roHasRows",
+        "en": "RO release history for this notification:",
+        "old": "Historial de publicación a RO:",
+        "new": "Historial de publicación en RC:"
+      },
+      {
+        "key": "notifications.fieldFix.detail.gdPending",
+        "en": "Not yet released to GD.",
+        "old": "Aún no publicada a GD.",
+        "new": "Aún no publicada en GD."
+      },
+      {
+        "key": "notifications.fieldFix.detail.gdNone",
+        "en": "No GD release rows stored yet for this status.",
+        "old": "Sin filas de publicación a GD para este estado.",
+        "new": "Sin filas de publicación en GD para este estado."
+      },
+      {
+        "key": "notifications.fieldFix.detail.gdHasRows",
+        "en": "GD release history for this notification:",
+        "old": "Historial de publicación a GD:",
+        "new": "Historial de publicación en GD:"
+      },
+      {
+        "key": "notifications.fieldFix.detail.colExternalEmails",
+        "en": "External emails",
+        "old": "Correos externos",
+        "new": "Correos electrónicos externos"
+      },
+      {
+        "key": "notifications.modalRo.release_one",
+        "en": "Release to RO ({{count}} region)",
+        "old": "Publicar a RO ({{count}} región)",
+        "new": "Publicar en RC ({{count}} región)"
+      },
+      {
+        "key": "notifications.modalRo.release_other",
+        "en": "Release to RO ({{count}} regions)",
+        "old": "Publicar a RO ({{count}} regiones)",
+        "new": "Publicar en RC ({{count}} regiones)"
+      },
+      {
+        "key": "notifications.modalGd.title",
+        "en": "Release to GD",
+        "old": "Publicar a GD",
+        "new": "Publicar en GD"
+      },
+      {
+        "key": "notifications.modalGd.release_one",
+        "en": "Release to GD ({{count}} country)",
+        "old": "Publicar a GD ({{count}} país)",
+        "new": "Publicar en GD ({{count}} país)"
+      },
+      {
+        "key": "notifications.modalGd.release_other",
+        "en": "Release to GD ({{count}} countries)",
+        "old": "Publicar a GD ({{count}} países)",
+        "new": "Publicar en GD ({{count}} países)"
+      },
+      {
+        "key": "notifications.create.sendToCsBody",
+        "en": "Release this notification to all CS users? This matches the Send action on your list.",
+        "old": "¿Publicar esta notificación a todos los usuarios CS? Equivale a Enviar en su lista.",
+        "new": "¿Publicar esta notificación a todos los usuarios de CS? Esta acción equivale a «Enviar» en su lista."
+      },
+      {
+        "key": "notifications.create.selectType",
+        "en": "Select type...",
+        "old": "Seleccione tipo...",
+        "new": "Seleccione tipo…"
+      },
+      {
+        "key": "notifications.create.cftNumberLabel",
+        "en": "CFT Number",
+        "old": "Número CFT",
+        "new": "Número de CFT"
+      },
+      {
+        "key": "notifications.create.selectTeam",
+        "en": "Select team...",
+        "old": "Seleccione equipo...",
+        "new": "Seleccione equipo…"
+      },
+      {
+        "key": "notifications.create.failureDescPlaceholder",
+        "en": "Enter Failure Description",
+        "old": "Introduzca la descripción",
+        "new": "Introduzca la descripción del fallo"
+      },
+      {
+        "key": "notifications.create.errors.englishWhenOptional",
+        "en": "English notification content is required when additional languages are selected.",
+        "old": "Se requiere contenido en inglés si se seleccionan idiomas adicionales.",
+        "new": "Se requiere contenido en inglés cuando se seleccionan idiomas adicionales."
+      },
+      {
+        "key": "notifications.create.errors.translationUnavailable",
+        "en": "Translation service is not available. Uncheck additional languages or configure Azure Translator on the server.",
+        "old": "Servicio de traducción no disponible. Desmarque idiomas adicionales o configure Azure Translator.",
+        "new": "Servicio de traducción no disponible. Desmarque los idiomas adicionales o configure Azure Translator en el servidor."
+      },
+      {
+        "key": "notifications.create.errors.translationMissing",
+        "en": "Could not obtain translation for: {{labels}}. Try again, use “Translate to selected languages” to preview, or enter those languages manually.",
+        "old": "No se obtuvo traducción para: {{labels}}. Intente de nuevo o introduzca manualmente.",
+        "new": "No se pudo obtener traducción para: {{labels}}. Inténtelo de nuevo o introdúzcalos manualmente."
+      },
+      {
+        "key": "notifications.create.failedSave",
+        "en": "Failed to save notification",
+        "old": "Error al guardar",
+        "new": "Error al guardar la notificación"
+      },
+      {
+        "key": "notifications.create.failedSend",
+        "en": "Failed to send notification",
+        "old": "Error al enviar",
+        "new": "Error al enviar la notificación"
+      },
+      {
+        "key": "notifications.richEditor.placeholder",
+        "en": "Enter notification body...",
+        "old": "Escriba el cuerpo de la notificación...",
+        "new": "Escriba el cuerpo de la notificación…"
+      },
+      {
+        "key": "notifications.multilocale.languagesLabel",
+        "en": "Languages for notification content",
+        "old": "Idiomas del contenido",
+        "new": "Idiomas del contenido de la notificación"
+      },
+      {
+        "key": "notifications.multilocale.hint",
+        "en": "English is always included. Check other languages to store those locales—empty tabs are filled automatically from English when you save or send (Azure Translator). Use the Translate button anytime to preview or edit before sending.",
+        "old": "El inglés siempre está incluido. Marque otros idiomas; las pestañas vacías se rellenan desde el inglés al guardar o enviar (Azure Translator).",
+        "new": "El inglés siempre está incluido. Marque otros idiomas para almacenarlos; las pestañas vacías se rellenan automáticamente desde el inglés al guardar o enviar (Azure Translator)."
+      },
+      {
+        "key": "notifications.vin.dropHint",
+        "en": "Drop Excel file here or click to browse",
+        "old": "Suelte el Excel aquí o haga clic",
+        "new": "Suelte el archivo Excel aquí o haga clic para examinar"
+      },
+      {
+        "key": "notifications.vin.vinsFound_one",
+        "en": "{{count}} VIN found in the uploaded file",
+        "old": "{{count}} VIN encontrado en el archivo",
+        "new": "{{count}} VIN encontrado en el archivo cargado"
+      },
+      {
+        "key": "notifications.vin.vinsFound_other",
+        "en": "{{count}} VINs found in the uploaded file",
+        "old": "{{count}} VIN encontrados en el archivo",
+        "new": "{{count}} VINs encontrados en el archivo cargado"
+      },
+      {
+        "key": "notifications.vin.errorWrongExt",
+        "en": "Only .xlsx or .xls files are supported",
+        "old": "Solo se admiten .xlsx o .xls",
+        "new": "Solo se admiten archivos .xlsx o .xls"
+      },
+      {
+        "key": "notifications.vin.errorParse",
+        "en": "Failed to parse Excel file",
+        "old": "No se pudo leer el Excel",
+        "new": "No se pudo leer el archivo Excel"
+      },
+      {
+        "key": "notifications.document.formatDefault",
+        "en": "PDF, DOCX, images, or any document type",
+        "old": "PDF, DOCX, imágenes u otros",
+        "new": "PDF, DOCX, imágenes u otros tipos de documentos"
+      },
+      {
+        "key": "notifications.timeline.qmCreated",
+        "en": "QM Created",
+        "old": "Creado QM",
+        "new": "Creado por QM"
+      },
+      {
+        "key": "notifications.timeline.gdReceived",
+        "en": "GD Received",
+        "old": "Recibido GD",
+        "new": "Recibido en GD"
+      },
+      {
+        "key": "notifications.bell.markAllRead",
+        "en": "Mark all read",
+        "old": "Marcar todo leído",
+        "new": "Marcar todo como leído"
+      },
+      {
+        "key": "notifications.csv.id",
+        "en": "Notification ID",
+        "old": "ID notificación",
+        "new": "ID de notificación"
+      },
+      {
+        "key": "notifications.csv.cftNo",
+        "en": "CFT No.",
+        "old": "N.º CFT",
+        "new": "N.º de CFT"
+      },
+      {
+        "key": "fieldFix.accordionWork",
+        "en": "Work",
+        "old": "Trabajo",
+        "new": "Trabajos"
+      },
+      {
+        "key": "fieldFix.addMore",
+        "en": "Add another step",
+        "old": "Añadir paso",
+        "new": "Añadir otro paso"
+      },
+      {
+        "key": "fieldFix.addPartButton",
+        "en": "Add part",
+        "old": "Añadir parte",
+        "new": "Añadir una pieza"
+      },
+      {
+        "key": "fieldFix.addPartTitle",
+        "en": "Add kit part",
+        "old": "Añadir parte del kit",
+        "new": "Añadir pieza de kit"
+      },
+      {
+        "key": "fieldFix.autoGeneratedTitle",
+        "en": "CFT details",
+        "old": "Detalles de CFT",
+        "new": "Detalles del CFT"
+      },
+      {
+        "key": "fieldFix.autoPopulatedByCft",
+        "en": "Auto-populated from CFT",
+        "old": "Rellenado automáticamente desde CFT",
+        "new": "Rellenado automáticamente desde el CFT"
+      },
+      {
+        "key": "fieldFix.autoSave",
+        "en": "Auto-save on",
+        "old": "Auto Guardar (Activado)",
+        "new": "Guardado automático (activado)"
+      },
+      {
+        "key": "fieldFix.closeAddPartAria",
+        "en": "Close add part dialog",
+        "old": "Cerrar cuadro de diálogo de añadir pieza",
+        "new": "Cerrar el cuadro de diálogo para añadir pieza"
+      },
+      {
+        "key": "fieldFix.confirmSyncBody",
+        "en": "Apply this sync to Falcon? This may update regional data.",
+        "old": "¿Aplicar esta sincronización a Falcon? Esto puede actualizar los datos regionales.",
+        "new": "¿Aplicar esta sincronización a Falcon? Es posible que se actualicen los datos regionales."
+      },
+      {
+        "key": "fieldFix.coverLetter",
+        "en": "Cover letter",
+        "old": "Carta de presentación",
+        "new": "Carta de notificación"
+      },
+      {
+        "key": "fieldFix.createTitle",
+        "en": "Create Field Fix",
+        "old": "Crear Field Fix",
+        "new": "Crear field fix"
+      },
+      {
+        "key": "fieldFix.dateRangePlaceholder",
+        "en": "Production date range",
+        "old": "Rango de fechas de producción",
+        "new": "Intervalo de fechas de producción"
+      },
+      {
+        "key": "fieldFix.detailsFetched",
+        "en": "Details fetched",
+        "old": "Detalles obtenidos",
+        "new": "Detalles recuperados"
+      },
+      {
+        "key": "fieldFix.directReturnTooltip",
+        "en": "Direct release is available when this field fix was returned by a region.",
+        "old": "La liberación directa está disponible cuando esta corrección de campo fue devuelta por una región.",
+        "new": "La publicación directa está disponible cuando el field fix ha sido devuelto por una región."
+      },
+      {
+        "key": "fieldFix.dropFilesBrowse",
+        "en": "Drop files here or click to browse",
+        "old": "Suelte los archivos aquí o haga clic para navegar",
+        "new": "Suelte los archivos aquí o haga clic para examinar"
+      },
+      {
+        "key": "fieldFix.dtFieldFixName",
+        "en": "Field fix name",
+        "old": "Nombre de corrección de campo",
+        "new": "Nombre del field fix"
+      },
+      {
+        "key": "fieldFix.dtTargetDate",
+        "en": "Target end date",
+        "old": "Fecha objetivo de finalización",
+        "new": "Fecha límite de finalización"
+      },
+      {
+        "key": "fieldFix.fixBeforeRegistration",
+        "en": "Fix before registration",
+        "old": "Arreglar antes del registro",
+        "new": "Reparar antes del registro"
+      },
+      {
+        "key": "fieldFix.generateDocumentsHint",
+        "en": "Preview cover letter and work order before release.",
+        "old": "Vista previa de la carta de presentación y la orden de trabajo antes del lanzamiento.",
+        "new": "Vista previa de la carta de notificación y la orden de trabajo antes del lanzamiento."
+      },
+      {
+        "key": "fieldFix.invalidVinCount",
+        "en": "{{count}} invalid VIN(s)",
+        "old": "{{count}} VIN(s) no válido (s)",
+        "new": "{{count}} VIN no válidos"
+      },
+      {
+        "key": "fieldFix.kitPartsPreviewTitle",
+        "en": "Kit parts preview",
+        "old": "Vista previa de las piezas del kit",
+        "new": "Vista previa de piezas de kit"
+      },
+      {
+        "key": "fieldFix.labelFailureDesc",
+        "en": "Failure / work description",
+        "old": "Descripción del fallo / trabajo",
+        "new": "Descripción del fallo y del trabajo"
+      },
+      {
+        "key": "fieldFix.labelFfUnits",
+        "en": "Field fix units",
+        "old": "Unidades de corrección de campo",
+        "new": "Unidades del field fix"
+      },
+      {
+        "key": "fieldFix.labelFieldFixName",
+        "en": "Field fix name",
+        "old": "Nombre de corrección de campo",
+        "new": "Nombre del field fix"
+      },
+      {
+        "key": "fieldFix.labelOrderType",
+        "en": "Order type",
+        "old": "Tipo de orden",
+        "new": "Tipo de pedido"
+      },
+      {
+        "key": "fieldFix.labelTargetDate",
+        "en": "Target end date",
+        "old": "Fecha objetivo de finalización",
+        "new": "Fecha límite de finalización"
+      },
+      {
+        "key": "fieldFix.labelWorkSummary",
+        "en": "Work summary",
+        "old": "Resumen de trabajo",
+        "new": "Resumen de los trabajos"
+      },
+      {
+        "key": "fieldFix.laborHoursShort",
+        "en": "Labour:",
+        "old": "Trabajo:",
+        "new": "Mano de obra:"
+      },
+      {
+        "key": "fieldFix.mftbcOrderLabel",
+        "en": "MFTBC accounting order",
+        "old": "Orden contable MFTBC",
+        "new": "Pedido contable MFTBC"
+      },
+      {
+        "key": "fieldFix.needWscStep1",
+        "en": "Select a CFT with WSC codes in step 1 to enable work procedures.",
+        "old": "Seleccione un CFT con códigos WSC en el paso 1 para habilitar los procedimientos de trabajo.",
+        "new": "Seleccione un CFT con códigos WSC en el paso 1 para activar los procedimientos de trabajo."
+      },
+      {
+        "key": "fieldFix.noPartsCheckbox",
+        "en": "No parts / not applicable for this field fix",
+        "old": "No hay piezas / no aplica para esta corrección de campo",
+        "new": "No hay piezas / no aplica para este field fix"
+      },
+      {
+        "key": "fieldFix.noReturnTitle",
+        "en": "Return history required for direct release",
+        "old": "Historial de devoluciones requerido para la liberación directa",
+        "new": "Historial de devoluciones necesario para la publicación directa"
+      },
+      {
+        "key": "fieldFix.noVinStep2",
+        "en": "Upload and validate a VIN list in step 3 first.",
+        "old": "Cargue y valide primero una lista de VIN en el paso 3.",
+        "new": "Primero cargue y valide una lista de VIN en el paso 3."
+      },
+      {
+        "key": "fieldFix.partsAddPart",
+        "en": "Add part",
+        "old": "Añadir parte",
+        "new": "Añadir una pieza"
+      },
+      {
+        "key": "fieldFix.partsNotApplicable",
+        "en": "Parts are marked as not applicable for this field fix.",
+        "old": "Las piezas están marcadas como no aplicables para esta corrección de campo.",
+        "new": "Las piezas están marcadas como no aplicables para este field fix."
+      },
+      {
+        "key": "fieldFix.partsPhSource",
+        "en": "Source",
+        "old": "Fuente",
+        "new": "Fuente de aprovisionamiento"
+      },
+      {
+        "key": "fieldFix.partsThOrderType",
+        "en": "Order type",
+        "old": "Tipo de orden",
+        "new": "Tipo de pedido"
+      },
+      {
+        "key": "fieldFix.phFieldFixName",
+        "en": "Field fix name",
+        "old": "Nombre de corrección de campo",
+        "new": "Nombre del field fix"
+      },
+      {
+        "key": "fieldFix.phSelectOption",
+        "en": "Select option",
+        "old": "Elija una opción",
+        "new": "Seleccione una opción"
+      },
+      {
+        "key": "fieldFix.phVehicleCategory",
+        "en": "Select vehicle category",
+        "old": "Selecciona la categoría del vehículo",
+        "new": "Seleccione la categoría del vehículo"
+      },
+      {
+        "key": "fieldFix.phWorkSummary",
+        "en": "Brief work summary",
+        "old": "Breve resumen del trabajo",
+        "new": "Breve resumen de los trabajos"
+      },
+      {
+        "key": "fieldFix.releaseDirectlyPrefix",
+        "en": "Release directly to",
+        "old": "Liberar directamente a",
+        "new": "Publicar directamente en"
+      },
+      {
+        "key": "fieldFix.releaseForApproval",
+        "en": "Release for approval",
+        "old": "Liberación para aprobación",
+        "new": "Publicación para aprobación"
+      },
+      {
+        "key": "fieldFix.selectAggregateFirst",
+        "en": "Select aggregate first",
+        "old": "Selecciona primero el agregado",
+        "new": "Seleccione primero el agregado"
+      },
+      {
+        "key": "fieldFix.severityCritical",
+        "en": "Critical",
+        "old": "Crítica",
+        "new": "Crítico"
+      },
+      {
+        "key": "fieldFix.syncDzsTitle",
+        "en": "Falcon / DZS sync preview",
+        "old": "Vista previa de sincronización Falcon / DZS",
+        "new": "Vista previa de sincronización de Falcon / DZS"
+      },
+      {
+        "key": "fieldFix.systemGenerated",
+        "en": "System generated",
+        "old": "Sistema generado",
+        "new": "Generado por el sistema"
+      },
+      {
+        "key": "fieldFix.targetDateAutoNote",
+        "en": "Target date is auto-calculated from QM release date where applicable.",
+        "old": "La fecha objetivo se calcula automáticamente a partir de la fecha de lanzamiento de QM, cuando corresponda.",
+        "new": "La fecha objetivo se calcula automáticamente a partir de la fecha de lanzamiento de QM cuando proceda."
+      },
+      {
+        "key": "fieldFix.teamChassis",
+        "en": "Chassis",
+        "old": "Bastidor",
+        "new": "Chasis"
+      },
+      {
+        "key": "fieldFix.teamPowertrain",
+        "en": "Powertrain",
+        "old": "Tren de potencia",
+        "new": "Grupo motopropulsor"
+      },
+      {
+        "key": "fieldFix.thNoOfParts",
+        "en": "Child parts",
+        "old": "Piezas secundarias",
+        "new": "Subpiezas"
+      },
+      {
+        "key": "fieldFix.thOrderType",
+        "en": "Order type",
+        "old": "Tipo de orden",
+        "new": "Tipo de pedido"
+      },
+      {
+        "key": "fieldFix.thSource",
+        "en": "Source",
+        "old": "Fuente",
+        "new": "Fuente de aprovisionamiento"
+      },
+      {
+        "key": "fieldFix.toastDirectReleaseOnlyReturned",
+        "en": "Direct release is only available when editing a returned field fix.",
+        "old": "La liberación directa solo está disponible cuando se edita una corrección de campo devuelta.",
+        "new": "La publicación directa solo está disponible cuando se edita un field fix devuelto."
+      },
+      {
+        "key": "fieldFix.toastNoReturnUseApproval",
+        "en": "Use approval release when this field fix was not returned for direct release.",
+        "old": "Utilice la versión de aprobación cuando esta corrección de campo no se devolvió para su liberación directa.",
+        "new": "Utilice la opción de publicación con aprobación cuando este field fix no haya sido devuelto para su publicación directa."
+      },
+      {
+        "key": "fieldFix.toastSaveFirstForExport",
+        "en": "Save the field fix first to download the validated list export.",
+        "old": "Guarde primero la corrección de campo para descargar la exportación de lista validada.",
+        "new": "Guarde primero el field fix para descargar la exportación de lista validada."
+      },
+      {
+        "key": "fieldFix.toastTechDocsSaved",
+        "en": "Technical documents saved to cloud storage.",
+        "old": "Documentos técnicos guardados en almacenamiento en la nube.",
+        "new": "Documentos técnicos guardados en el almacenamiento en la nube."
+      },
+      {
+        "key": "fieldFix.toastVinValidateFailed",
+        "en": "Failed to validate VIN list against master data.",
+        "old": "Error al validar la lista de VIN con datos maestros.",
+        "new": "Error al validar la lista de VIN con los datos maestros."
+      },
+      {
+        "key": "fieldFix.totalChildParts",
+        "en": "Child parts",
+        "old": "Piezas secundarias",
+        "new": "Subpiezas"
+      },
+      {
+        "key": "fieldFix.totalVinsLabel",
+        "en": "Total VINs:",
+        "old": "Total de VINs:",
+        "new": "Total de VIN:"
+      },
+      {
+        "key": "fieldFix.totalVinsUploaded",
+        "en": "Total rows uploaded",
+        "old": "Total de filas subidas",
+        "new": "Total de filas cargadas"
+      },
+      {
+        "key": "fieldFix.uploadVinFile",
+        "en": "Upload VIN list file",
+        "old": "Subir archivo de lista VIN",
+        "new": "Subir archivo de lista de VIN"
+      },
+      {
+        "key": "fieldFix.uploaded",
+        "en": "Uploaded",
+        "old": "Cargados",
+        "new": "Cargado"
+      },
+      {
+        "key": "fieldFix.vinDataPreviewTitle",
+        "en": "VIN data preview",
+        "old": "Vista previa de los datos",
+        "new": "Vista previa de los datos de VIN"
+      },
+      {
+        "key": "fieldFix.vinListHelp",
+        "en": "Filter and review VIN rows. Invalid rows are highlighted.",
+        "old": "Filtre y revise las filas de VIN. Las filas no válidas están resaltadas.",
+        "new": "Filtre y revise las filas de VIN. Las filas no válidas aparecen resaltadas."
+      },
+      {
+        "key": "fieldFix.vinListSubtitle",
+        "en": "Uploaded VIN list",
+        "old": "Lista de VIN cargados",
+        "new": "Lista de VIN cargada"
+      },
+      {
+        "key": "fieldFix.vinListValidationHint",
+        "en": "Validate uploaded VINs against master data before continuing.",
+        "old": "Valide los VIN cargados contra los datos maestros antes de continuar.",
+        "new": "Valide los VIN cargados con los datos maestros antes de continuar."
+      },
+      {
+        "key": "fieldFix.vinListValidationTitle",
+        "en": "VIN list validation",
+        "old": "Validación de la lista VIN",
+        "new": "Validación de la lista de VIN"
+      },
+      {
+        "key": "fieldFix.waitingCft",
+        "en": "Waiting for CFT selection",
+        "old": "Esperando la selección de CFT",
+        "new": "En espera de la selección del CFT"
+      },
+      {
+        "key": "fieldFix.workSummaryLabel",
+        "en": "Work summary",
+        "old": "Resumen de trabajo",
+        "new": "Resumen de los trabajos"
+      },
+      {
+        "key": "fieldFix.detailReReleaseRevise",
+        "en": "Re-Release / Revise",
+        "old": "Volver a liberar / Revisar",
+        "new": "Volver a publicar / Revisar"
+      },
+      {
+        "key": "fieldFix.detailApproveTooltipDisabled",
+        "en": "Approve option will be enabled after all required document signatures are completed",
+        "old": "La aprobación estará disponible cuando se completen todas las firmas de documentos obligatorias",
+        "new": "La opción de aprobación se habilitará una vez completadas todas las firmas de documentos obligatorias"
+      },
+      {
+        "key": "fieldFix.detailReturnDialogTitle",
+        "en": "Return to QM creator",
+        "old": "Devolver al creador QM",
+        "new": "Devolver al creador de QM"
+      },
+      {
+        "key": "fieldFix.detailReturnDialogBodyCs",
+        "en": "Add remarks (required). The field fix will go to the QM creator’s Returned list. They can edit the campaign and either run the full approval chain again or release directly back to CS.",
+        "old": "Añada comentarios (obligatorio). El Field Fix irá a la lista «Devueltos» del creador QM. Podrá editar la campaña y volver a ejecutar la cadena de aprobación o liberarla directamente a CS.",
+        "new": "Añada comentarios (obligatorio). El field fix pasará a la lista «Devueltos» del creador de QM. Podrá editar la campaña y volver a ejecutar la cadena de aprobación completa o publicarla directamente en CS."
+      },
+      {
+        "key": "fieldFix.detailReturnDialogBodyQm",
+        "en": "Add remarks for the return. The field fix will be sent back to the QM creator for edits and re-release.",
+        "old": "Añada comentarios para la devolución. El Field Fix se enviará al creador QM para edición y nueva liberación.",
+        "new": "Añada comentarios para la devolución. El field fix se enviará al creador de QM para su edición y nueva publicación."
+      },
+      {
+        "key": "fieldFix.detailSystemGenDocsDesc",
+        "en": "Auto-generated Cover Letter and Work Order",
+        "old": "Carta de presentación y orden de trabajo autogeneradas",
+        "new": "Carta de notificación y orden de trabajo autogeneradas"
+      },
+      {
+        "key": "fieldFix.detailSupportingDocs",
+        "en": "Supporting documents",
+        "old": "Documentos de apoyo",
+        "new": "Documentos de respaldo"
+      },
+      {
+        "key": "fieldFix.detailCampaignReleased",
+        "en": "Campaign released",
+        "old": "Campaña liberada",
+        "new": "Campaña publicada"
+      },
+      {
+        "key": "fieldFix.cshqWizardStep1",
+        "en": "Field Fix Overview",
+        "old": "Resumen del Field Fix",
+        "new": "Resumen del field fix"
+      },
+      {
+        "key": "fieldFix.cshqWizardStep2",
+        "en": "Document Preferences and Affected Regions",
+        "old": "Preferencias de documentos y regiones afectadas",
+        "new": "Preferencias de documentación y regiones afectadas"
+      },
+      {
+        "key": "fieldFix.cshqWizardStep3",
+        "en": "Upload Documents and Release to CS Approver",
+        "old": "Subir documentos y liberar al aprobador de CS",
+        "new": "Subir documentos y enviar al aprobador de CS"
+      },
+      {
+        "key": "fieldFix.cshqReviewTitle",
+        "en": "Review and Update Field Fix Details",
+        "old": "Revisar y actualizar los detalles del Field Fix",
+        "new": "Revisar y actualizar los detalles del field fix"
+      },
+      {
+        "key": "fieldFix.roStepReceivedFromCshq",
+        "en": "Received from CS-HQ",
+        "old": "Recibido de CS-HQ",
+        "new": "Recibido desde CS-HQ"
+      },
+      {
+        "key": "fieldFix.gdStepFromRo",
+        "en": "Released by RO",
+        "old": "Liberado por RO",
+        "new": "Publicado por RC"
+      },
+      {
+        "key": "fieldFix.statusPendingCshq",
+        "en": "Pending CS-HQ",
+        "old": "Pendiente de CS-HQ",
+        "new": "Pendiente en CS-HQ"
+      },
+      {
+        "key": "fieldFix.statusPendingRo",
+        "en": "Pending RO",
+        "old": "Pendiente de RO",
+        "new": "Pendiente en RC"
+      },
+      {
+        "key": "fieldFix.statusPendingGd",
+        "en": "Pending GD",
+        "old": "Pendiente de GD",
+        "new": "Pendiente en GD"
+      },
+      {
+        "key": "fieldFix.statusReleasedToRo",
+        "en": "Released to RO",
+        "old": "Liberado al RO",
+        "new": "Publicado en RC"
+      },
+      {
+        "key": "fieldFix.detailTabVehiclesVin",
+        "en": "Vehicle Detail & VIN",
+        "old": "Detalle del vehículo y VIN",
+        "new": "Detalles del vehículo y VIN"
+      },
+      {
+        "key": "fieldFix.detailTabMarketProgress",
+        "en": "Market progress",
+        "old": "Avance por mercado",
+        "new": "Progreso por mercado"
+      },
+      {
+        "key": "fieldFix.roVinDetailsIntro",
+        "en": "VIN details and countries mapped to this field fix. Use export for full list.",
+        "old": "Detalles de VIN y países asignados a este Field Fix. Use exportar para la lista completa.",
+        "new": "Detalles de VIN y países asignados a este field fix. Use la opción Exportar para ver la lista completa."
+      },
+      {
+        "key": "fieldFix.roQmDocumentsDesc",
+        "en": "Cover Letter and Work Order from QM",
+        "old": "Carta de presentación y orden de trabajo de QM",
+        "new": "Carta de notificación y orden de trabajo de QM"
+      },
+      {
+        "key": "fieldFix.roNoCshqDocsDesc",
+        "en": "CS-HQ creates region-specific documents and releases to RO per region",
+        "old": "CS-HQ crea documentos por región y los libera al RO por región.",
+        "new": "CS-HQ crea documentos por región y los publica en RC por región."
+      },
+      {
+        "key": "fieldFix.roReleasedToRoSuffix",
+        "en": " · Released to RO",
+        "old": " · Liberado a RO",
+        "new": "· Publicado en RC"
+      },
+      {
+        "key": "fieldFix.roMarketWiseDesc",
+        "en": "Total vehicle, Vehicle process, Vehicle Open, Percentage completion, Start date",
+        "old": "Total vehículos, proceso, abiertos, % de finalización, fecha de inicio",
+        "new": "Total de vehículos, en proceso, abiertos, % de finalización, fecha de inicio"
+      },
+      {
+        "key": "fieldFix.roGdStatusTitle",
+        "en": "GD Status",
+        "old": "Estado GD",
+        "new": "Estado de GD"
+      },
+      {
+        "key": "fieldFix.roRoStatusTitle",
+        "en": "RO Status",
+        "old": "Estado RO",
+        "new": "Estado de RC"
+      },
+      {
+        "key": "fieldFix.roReleaseToGd",
+        "en": "Release to GD",
+        "old": "Liberar a GD",
+        "new": "Publicar en GD"
+      },
+      {
+        "key": "fieldFix.roReleaseToGdModalTitle",
+        "en": "Release to GD",
+        "old": "Liberar a GD",
+        "new": "Publicar en GD"
+      },
+      {
+        "key": "fieldFix.roReleaseToGdModalBody",
+        "en": "Choose which markets in your region scope receive this release. GD users assigned to those countries will see the field fix (no per-user targeting).",
+        "old": "Elija qué mercados de su alcance regional reciben esta liberación. Los usuarios GD asignados a esos países verán el Field Fix (sin selección por usuario).",
+        "new": "Elija qué mercados de su alcance regional reciben esta publicación. Los usuarios GD asignados a esos países podrán ver el field fix (sin selección por usuario)."
+      },
+      {
+        "key": "fieldFix.roMarketsInScopeLabel",
+        "en": "Markets in scope:",
+        "old": "Mercados en alcance:",
+        "new": "Mercados en el ámbito:"
+      },
+      {
+        "key": "fieldFix.roCountriesToRelease",
+        "en": "Countries to release",
+        "old": "Países a liberar",
+        "new": "Países para publicar"
+      },
+      {
+        "key": "fieldFix.roNoCountriesFound",
+        "en": "No countries found on VINs for this region scope. Check VIN country/region data or pick a different region in the header.",
+        "old": "No hay países en los VIN para este alcance regional. Revise país/región en los VIN o elija otra región en la cabecera.",
+        "new": "No hay países en los VIN para este ámbito regional. Revise el país/región en los VIN o seleccione otra región en la cabecera."
+      },
+      {
+        "key": "fieldFix.roClickOrDragFiles",
+        "en": "Click or drag files",
+        "old": "Haga clic o arrastre archivos",
+        "new": "Haga clic o arrastre los archivos aquí"
+      },
+      {
+        "key": "fieldFix.roHoldModalBody",
+        "en": "Add a reason for putting this field fix on hold.",
+        "old": "Indique el motivo para poner en espera este Field Fix.",
+        "new": "Indique el motivo para poner en espera este field fix."
+      },
+      {
+        "key": "fieldFix.listTitle",
+        "en": "Field Fix List",
+        "old": "Lista de Field Fix",
+        "new": "Lista de field fixes"
+      },
+      {
+        "key": "fieldFix.listLoading",
+        "en": "Loading field fixes...",
+        "old": "Cargando Field Fixes…",
+        "new": "Cargando field fixes…"
+      },
+      {
+        "key": "fieldFix.tabAllFieldFix",
+        "en": "All Field Fix",
+        "old": "Todos los Field Fix",
+        "new": "Todos los field fixes"
+      },
+      {
+        "key": "fieldFix.tabAwaitingCsApproval",
+        "en": "Awaiting CS approval",
+        "old": "En espera de aprobación CS",
+        "new": "En espera de aprobación de CS"
+      },
+      {
+        "key": "fieldFix.tabReleasedInMarket",
+        "en": "Released / In market",
+        "old": "Liberado / en mercado",
+        "new": "Publicado / en mercado"
+      },
+      {
+        "key": "fieldFix.tabAllFieldFixes",
+        "en": "All Field Fixes",
+        "old": "Todos los Field Fixes",
+        "new": "Todos los field fixes"
+      },
+      {
+        "key": "fieldFix.listGdManagementTitle",
+        "en": "Field Fix Management",
+        "old": "Gestión de Field Fix",
+        "new": "Gestión de field fix"
+      },
+      {
+        "key": "fieldFix.searchFieldFixName",
+        "en": "Search by Field Fix Name",
+        "old": "Buscar por nombre de Field Fix",
+        "new": "Buscar por nombre de field fix"
+      },
+      {
+        "key": "fieldFix.filtersNarrowHint",
+        "en": "Narrow the table by type and status.",
+        "old": "Reduzca la tabla por tipo y estado.",
+        "new": "Filtre la tabla por tipo y estado."
+      },
+      {
+        "key": "fieldFix.listPopoverDone",
+        "en": "Done",
+        "old": "Listo",
+        "new": "Aceptar"
+      },
+      {
+        "key": "fieldFix.noResultsHint",
+        "en": "Try adjusting your search or filters.",
+        "old": "Pruebe a ajustar la búsqueda o los filtros.",
+        "new": "Intente ajustar la búsqueda o los filtros."
+      },
+      {
+        "key": "fieldFix.thFieldFixName",
+        "en": "Field Fix Name",
+        "old": "Nombre del Field Fix",
+        "new": "Nombre del field fix"
+      },
+      {
+        "key": "fieldFix.thVinCompletionPct",
+        "en": "VIN Completion %",
+        "old": "% finalización VIN",
+        "new": "% de finalización de VIN"
+      },
+      {
+        "key": "fieldFix.thQmReleaseDate",
+        "en": "QM Release Date",
+        "old": "Fecha de liberación QM",
+        "new": "Fecha de lanzamiento QM"
+      },
+      {
+        "key": "fieldFix.thFieldFixType",
+        "en": "Field Fix Type",
+        "old": "Tipo de Field Fix",
+        "new": "Tipo de field fix"
+      },
+      {
+        "key": "fieldFix.thReleaseDateQm",
+        "en": "Release Date (QM)",
+        "old": "Fecha liberación (QM)",
+        "new": "Fecha de lanzamiento (QM)"
+      },
+      {
+        "key": "fieldFix.thReleaseDateCs",
+        "en": "Release Date (CS)",
+        "old": "Fecha liberación (CS)",
+        "new": "Fecha de publicación (CS)"
+      },
+      {
+        "key": "fieldFix.thCftNo",
+        "en": "CFT No.",
+        "old": "N.º CFT",
+        "new": "N.º de CFT"
+      },
+      {
+        "key": "fieldFix.thCompletePct",
+        "en": "Complete %",
+        "old": "% finalización",
+        "new": "% de finalización"
+      },
+      {
+        "key": "dashboard.newFieldFix",
+        "en": "New Field Fix",
+        "old": "Nuevo Field Fix",
+        "new": "Nuevo field fix"
+      },
+      {
+        "key": "dashboard.fieldFixProgress",
+        "en": "Field fix progress",
+        "old": "Progreso del Field Fix",
+        "new": "Progreso del field fix"
+      },
+      {
+        "key": "dashboard.fieldFixType",
+        "en": "Field fix type",
+        "old": "Tipo de Field Fix",
+        "new": "Tipo de field fix"
+      },
+      {
+        "key": "dashboard.qmReleaseRange",
+        "en": "QM release date range",
+        "old": "Intervalo de fecha de liberación QM",
+        "new": "Intervalo de fechas de lanzamiento QM"
+      },
+      {
+        "key": "dashboard.releasedToMarket",
+        "en": "Released to market",
+        "old": "Liberado al mercado",
+        "new": "Publicado en el mercado"
+      },
+      {
+        "key": "dashboard.vinTargetsComplete",
+        "en": "VIN targets complete",
+        "old": "Objetivos VIN completados",
+        "new": "Objetivos de VIN completados"
+      },
+      {
+        "key": "pages.masterModel.tabEmailConfigurations",
+        "en": "Email Configurations",
+        "old": "Configuraciones de correo",
+        "new": "Configuración de correo electrónico"
+      },
+      {
+        "key": "pages.manageMasters.deleteMessage",
+        "en": "Are you sure you want to delete this record? This action cannot be undone.",
+        "old": "¿Seguro que desea eliminar este registro? Esta acción no se puede deshacer.",
+        "new": "¿Está seguro de que desea eliminar este registro? Esta acción no se puede deshacer."
+      },
+      {
+        "key": "pages.countryMapping.subtitle",
+        "en": "Map countries to regions and manage country master data.",
+        "old": "Asigne países a regiones y gestione el maestro de países.",
+        "new": "Asigne países a regiones y gestione el maestro de datos de países."
+      },
+      {
+        "key": "pages.countryMapping.deleteMessage",
+        "en": "Are you sure you want to delete this mapping? This action can be reverted by creating it again.",
+        "old": "¿Seguro que desea eliminar esta asignación? Puede volver a crearla más adelante.",
+        "new": "¿Está seguro de que desea eliminar esta asignación? Puede volver a crearla más adelante."
+      },
+      {
+        "key": "userManagement.passwordMinLength",
+        "en": "Password must be at least 6 characters",
+        "old": "La contraseña debe tener al menos 6 caracteres",
+        "new": "La contraseña debe contener al menos 6 caracteres"
+      },
+      {
+        "key": "userManagement.emailRequired",
+        "en": "Email is required",
+        "old": "El correo es obligatorio",
+        "new": "El correo electrónico es obligatorio"
+      },
+      {
+        "key": "userManagement.regionRequired",
+        "en": "Region is required for RO and GD users",
+        "old": "La región es obligatoria para usuarios RO y GD",
+        "new": "La región es obligatoria para los usuarios de RC y GD"
+      },
+      {
+        "key": "userManagement.enterIamShortId",
+        "en": "Enter IAM Short ID",
+        "old": "Introduzca el IAM Short ID",
+        "new": "Introduzca el ID corto de IAM"
+      },
+      {
+        "key": "userManagement.leaveBlankToKeepCurrent",
+        "en": "Leave blank to keep current password",
+        "old": "Deje en blanco para mantener la contraseña actual",
+        "new": "Deje este campo en blanco para conservar la contraseña actual"
+      },
+      {
+        "key": "codeGeneration.listPageTitle",
+        "en": "CFT Master Records",
+        "old": "Registros maestros CFT",
+        "new": "Registros maestros del CFT"
+      },
+      {
+        "key": "codeGeneration.listSearchCftPlaceholder",
+        "en": "Search by CFT Number",
+        "old": "Buscar por número CFT",
+        "new": "Buscar por número de CFT"
+      },
+      {
+        "key": "codeGeneration.listFilterHint",
+        "en": "Refine by column: use the filter icon next to each column header for WSC, kit part, country, model, and more.",
+        "old": "Refine por columna: use el icono de filtro junto a cada encabezado para WSC, pieza de kit, país, modelo y más.",
+        "new": "Filtre por columna: use el icono de filtro junto a cada encabezado de columna para WSC, pieza de kit, país, modelo y más."
+      },
+      {
+        "key": "codeGeneration.listThCftNumber",
+        "en": "CFT Number",
+        "old": "Número CFT",
+        "new": "Número de CFT"
+      },
+      {
+        "key": "codeGeneration.listThKitPartNumber",
+        "en": "Kit Part Number",
+        "old": "Número pieza de kit",
+        "new": "Número de pieza de kit"
+      },
+      {
+        "key": "codeGeneration.formSaveDraftTitle",
+        "en": "Save as draft to lock in generated codes and preserve details",
+        "old": "Guarde como borrador para fijar los códigos generados y conservar los detalles",
+        "new": "Guarde el borrador para fijar los códigos generados y conservar los detalles"
+      },
+      {
+        "key": "codeGeneration.kitPartListHint",
+        "en": "Kit Part Number will auto generate based on CFT number, WSC markets and Vehicle Model",
+        "old": "El número de pieza de kit se generará automáticamente según el CFT, los mercados WSC y el modelo de vehículo.",
+        "new": "El número de pieza de kit se generará automáticamente a partir del número de CFT, los mercados WSC y el modelo de vehículo."
+      },
+      {
+        "key": "codeGeneration.kitPartNoDetailsCheckbox",
+        "en": "No part details required in this Field Fix",
+        "old": "No se requieren detalles de piezas en este Field Fix",
+        "new": "No se requieren detalles de piezas en este field fix"
+      },
+      {
+        "key": "codeGeneration.kitPartEmpty",
+        "en": "No kit parts added. Click \"Add Kit Part\" to add.",
+        "old": "No hay piezas de kit. Pulse «Añadir pieza de kit».",
+        "new": "No se han añadido piezas de kit. Pulse «Añadir pieza de kit»."
+      },
+      {
+        "key": "codeGeneration.kitPartChildCount",
+        "en": "{{count}} Item(s)",
+        "old": "{{count}} ítem(s)",
+        "new": "{{count}} elemento(s)"
+      },
+      {
+        "key": "codeGeneration.kitModalDescEn",
+        "en": "Kit Part Description (EN)",
+        "old": "Descripción pieza de kit (EN)",
+        "new": "Descripción de la pieza de kit (EN)"
+      },
+      {
+        "key": "codeGeneration.kitModalDescJp",
+        "en": "Kit Part Description (JP)",
+        "old": "Descripción pieza de kit (JP)",
+        "new": "Descripción de la pieza de kit (JP)"
+      },
+      {
+        "key": "codeGeneration.kitModalFfUnits",
+        "en": "No. of FF Units",
+        "old": "N.º de unidades FF",
+        "new": "N.º de unidades de FF"
+      },
+      {
+        "key": "codeGeneration.kitModalKitPartNumber",
+        "en": "Kit Part Number",
+        "old": "Número pieza de kit",
+        "new": "Número de pieza de kit"
+      },
+      {
+        "key": "codeGeneration.kitModalDone",
+        "en": "Done",
+        "old": "Listo",
+        "new": "Aceptar"
+      },
+      {
+        "key": "codeGeneration.kitModalChildPartLabel",
+        "en": "Child part {{n}}",
+        "old": "Pieza hija {{n}}",
+        "new": "Subpieza {{n}}"
+      },
+      {
+        "key": "documents.types.coverLetter",
+        "en": "Cover letter",
+        "old": "Carta de presentación",
+        "new": "Carta de notificación"
+      }
+    ]
+  }
+}

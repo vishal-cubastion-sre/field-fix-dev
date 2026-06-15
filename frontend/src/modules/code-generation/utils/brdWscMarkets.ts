@@ -146,3 +146,30 @@ export function representativeCountryIdsForBucketCodes(
     }
     return [...new Set(out)];
 }
+
+/** WSC row shape stored on master CFT / field fix. */
+export type WscCodeForDisplay = {
+    region_id?: string;
+    region_code?: string;
+    region_name?: string;
+    wsc_code?: string;
+    wsc_bucket_code?: string;
+    wsc_market_bucket_id?: string;
+    subtext?: string;
+};
+
+export type VinRowForWscDisplay = {
+    country_id?: string | null;
+    region_id?: string | null;
+    country?: string | null;
+    country_code?: string | null;
+};
+
+export {
+    enrichWscCodesForDisplay,
+    matchCountryFromUpload,
+    isLegacyOthersWsc,
+    pickOthersWscFromList,
+    resolveWscForVinSync,
+    collectOthersCountryIdsFromVins,
+} from "./wscDisplayEnrichment";

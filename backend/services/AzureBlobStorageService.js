@@ -1,3 +1,4 @@
+import '../crypto-polyfill.js';
 import path from 'path';
 import { BlobServiceClient } from '@azure/storage-blob';
 import { DefaultAzureCredential } from '@azure/identity';

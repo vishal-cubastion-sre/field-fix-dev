@@ -41,7 +41,8 @@ import {
 import { cn } from "./ui/utils";
 import { PageContainer, PageContent, PagePanel } from "./layout";
 import Pagination from "../../components/common/Pagination";
-import { api } from "../../lib/api";
+import { MultiSelectDropdown } from "./common/columnFilterInputs";
+import { api, triggerBlobDownload } from "../../lib/api";
 import type {
     Country,
     FieldFixSearchRow,
@@ -63,7 +64,6 @@ import {
 } from "./field-fix/releaseDrilldown";
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
-
 type TabKey = "field-fix" | "vin-level";
 
 // -----------------------------------------------------------------------------
@@ -161,8 +161,8 @@ const VIN_LEVEL_ALL_COLUMNS = [
 type FilterState = ReportsGalleryFilters;
 
 const EMPTY_FILTERS: FilterState = {
-    regionId: "",
-    countryId: "",
+    regionIds: [],
+    countryIds: [],
     fieldFixType: "",
     vehicleModelId: "",
     completionStatus: "",
@@ -220,10 +220,10 @@ function filterClearsForFieldFixColumns(visibleCols: readonly string[]): Partial
     const v = fieldFixFilterSlots(visibleCols);
     const patch: Partial<FilterState> = {};
     if (!v.region) {
-        patch.regionId = "";
-        patch.countryId = "";
+        patch.regionIds = [];
+        patch.countryIds = [];
     }
-    if (!v.country) patch.countryId = "";
+    if (!v.country) patch.countryIds = [];
     if (!v.fieldFixType) patch.fieldFixType = "";
     if (!v.model) patch.vehicleModelId = "";
     if (!v.completion) patch.completionStatus = "";
@@ -239,10 +239,10 @@ function filterClearsForVinColumns(visibleCols: readonly string[]): Partial<Filt
     const v = vinFilterSlots(visibleCols);
     const patch: Partial<FilterState> = {};
     if (!v.region) {
-        patch.regionId = "";
-        patch.countryId = "";
+        patch.regionIds = [];
+        patch.countryIds = [];
     }
-    if (!v.country) patch.countryId = "";
+    if (!v.country) patch.countryIds = [];
     if (!v.fieldFixType) patch.fieldFixType = "";
     if (!v.model) patch.vehicleModelId = "";
     if (!v.completion) patch.completionStatus = "";
@@ -420,17 +420,6 @@ function toCsv(headers: string[], rows: Array<Array<string | number | null | und
 function triggerFileDownload(content: string, filename: string, mime: string) {
     const blob = new Blob([content], { type: mime });
     triggerBlobDownload(blob, filename);
-}
-
-function triggerBlobDownload(blob: Blob, filename: string) {
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 // -----------------------------------------------------------------------------
@@ -984,12 +973,12 @@ function FilterBarSection({
     visibleTableColumns,
     onApplyVisibleColumns,
 }: FilterBarProps) {
-    const regionOptions = useMemo<Option[]>(
-        () => regions.map((r) => ({ value: r.id, label: r.name })),
+    const regionMultiOptions = useMemo(
+        () => regions.map((r) => ({ id: r.id, label: r.name || r.id })),
         [regions],
     );
-    const countryOptions = useMemo<Option[]>(
-        () => countries.map((c) => ({ value: c.id, label: c.name })),
+    const countryMultiOptions = useMemo(
+        () => countries.map((c) => ({ id: c.id, label: c.name || c.id })),
         [countries],
     );
     const vehicleModelOptions = useMemo<Option[]>(
@@ -1070,34 +1059,25 @@ function FilterBarSection({
                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4">
                         {slotVis.region ? (
                             <FilterField label="Regional Office">
-                                <DropdownSelect
-                                    {...FILTER_DROPDOWN_COMMON_PROPS}
-                                    value={selectToDropdownValue(filters.regionId)}
-                                    onValueChange={(v: string) =>
-                                        onChange({
-                                            regionId: v === ALL_VALUE ? "" : v,
-                                            countryId: "",
-                                        })
-                                    }
-                                    placeholder="Select Region"
-                                    searchable
+                                <MultiSelectDropdown
+                                    selectedIds={filters.regionIds}
+                                    onChange={(ids) => onChange({ regionIds: ids })}
+                                    options={regionMultiOptions}
+                                    placeholder="All Regional Offices"
                                     searchPlaceholder="Search region…"
-                                    options={optionsWithAll(regionOptions, "All Regions")}
+                                    triggerClassName={FILTER_DROPDOWN_TRIGGER_CLASS}
                                 />
                             </FilterField>
                         ) : null}
                         {slotVis.country ? (
                             <FilterField label="Country">
-                                <DropdownSelect
-                                    {...FILTER_DROPDOWN_COMMON_PROPS}
-                                    value={selectToDropdownValue(filters.countryId)}
-                                    onValueChange={(v: string) =>
-                                        onChange({ countryId: v === ALL_VALUE ? "" : v })
-                                    }
-                                    placeholder="Select Country"
-                                    searchable
+                                <MultiSelectDropdown
+                                    selectedIds={filters.countryIds}
+                                    onChange={(ids) => onChange({ countryIds: ids })}
+                                    options={countryMultiOptions}
+                                    placeholder="All Countries"
                                     searchPlaceholder="Search country…"
-                                    options={optionsWithAll(countryOptions, "All Countries")}
+                                    triggerClassName={FILTER_DROPDOWN_TRIGGER_CLASS}
                                 />
                             </FilterField>
                         ) : null}
@@ -1468,15 +1448,15 @@ function FieldFixReportTable({
                 <TableHeader>
                     <TableRow>
                         {cols.map((h, idx) => (
-                            <TableHead
-                                key={h}
-                                className={cn(
-                                    "py-3 text-[12px] font-semibold uppercase tracking-wider text-[#6A7282]",
-                                    idx === cols.length - 1 && "pr-6 text-right",
-                                )}
-                            >
-                                {h}
-                            </TableHead>
+                                <TableHead
+                                    key={h}
+                                    className={cn(
+                                        "py-3 text-[12px] font-semibold uppercase tracking-wider text-[#6A7282]",
+                                        idx === cols.length - 1 && "pr-6 text-right",
+                                    )}
+                                >
+                                    {h}
+                                </TableHead>
                         ))}
                     </TableRow>
                 </TableHeader>
@@ -1531,12 +1511,12 @@ function VinLevelReportTable({
                 <TableHeader>
                     <TableRow>
                         {cols.map((h) => (
-                            <TableHead
-                                key={h}
-                                className="py-3 text-[12px] font-semibold uppercase tracking-wider text-[#6A7282]"
-                            >
-                                {h}
-                            </TableHead>
+                                <TableHead
+                                    key={h}
+                                    className="py-3 text-[12px] font-semibold uppercase tracking-wider text-[#6A7282]"
+                                >
+                                    {h}
+                                </TableHead>
                         ))}
                     </TableRow>
                 </TableHeader>
@@ -1663,14 +1643,12 @@ export function ReportsGallery() {
             .catch(() => setCftNumbers([]));
     }, []);
 
-    // Dynamic countries — filter by selected region when picking filters.
     useEffect(() => {
-        const regionId = draftFilters.regionId || undefined;
         void api.master
-            .getCountries(regionId)
+            .getCountries()
             .then((c) => setCountries(Array.isArray(c) ? c : []))
             .catch(() => setCountries([]));
-    }, [draftFilters.regionId]);
+    }, []);
 
     const displayedFieldFixRows = useMemo(
         () => fieldFixSearchRows.map(searchRowToFieldFixReportRow),
@@ -1701,6 +1679,8 @@ export function ReportsGallery() {
     const handleClear = useCallback(() => {
         setDraftFilters(EMPTY_FILTERS);
         setAppliedFilters(EMPTY_FILTERS);
+        setCountrySearch("");
+        setRegionSearch("");
     }, []);
 
     const [releaseSheet, setReleaseSheet] = useState<{

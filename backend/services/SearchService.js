@@ -31,15 +31,45 @@ async function resolveAssignedRcRegionIds(user) {
   return [...all];
 }
 
+function collectUserRegionHints(user) {
+  if (!user) return [];
+  const hints = [];
+  if (Array.isArray(user.regions)) {
+    for (const r of user.regions) hints.push(r);
+  }
+  if (user.region != null) hints.push(user.region);
+  const seen = new Set();
+  const out = [];
+  for (const h of hints) {
+    const s = h == null ? '' : String(h).trim();
+    if (!s) continue;
+    const k = s.toLowerCase();
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(s);
+  }
+  return out;
+}
+
 async function resolveRcWscRegionIdsForUser(user, rcRegionId = null) {
   if (!isRcPortalUser(user)) return null;
-  let allowed = await resolveAssignedRcRegionIds(user);
+  const allowed = await resolveAssignedRcRegionIds(user);
   if (allowed.length === 0) return [];
-  if (rcRegionId) {
-    const selected = await FieldFixModel.resolveRcRegionParamToIds(String(rcRegionId).trim());
-    return selected.filter((id) => allowed.includes(id));
+  if (!rcRegionId || String(rcRegionId).trim() === '') return allowed;
+  const selected = await FieldFixModel.resolveRcRegionParamToIds(String(rcRegionId).trim());
+  if (selected.length === 0) return allowed;
+  const filtered = selected.filter((id) => allowed.includes(id));
+  return filtered.length > 0 ? filtered : allowed;
+}
+
+/** RC header / assigned region-center names used to scope VIN rows by mapped country (not commercial region_id alone). */
+function resolveRcRegionCenterNamesForUser(user, rcRegionId = null) {
+  if (!isRcPortalUser(user)) return null;
+  if (rcRegionId != null && String(rcRegionId).trim() !== '') {
+    return [String(rcRegionId).trim()];
   }
-  return allowed;
+  const hints = collectUserRegionHints(user);
+  return hints.length > 0 ? hints : null;
 }
 
 function normalizeScope(scope) {
@@ -120,6 +150,7 @@ export class SearchService {
     gdCountry = null,
   }) {
     const rcRegionIds = await resolveRcWscRegionIdsForUser(user, rcRegionId);
+    const rcRegionCenterNames = resolveRcRegionCenterNamesForUser(user, rcRegionId);
     const gdLabels = isGdPortalUser(user) ? gdCountryLabelsFromUser(user) : null;
     const gdScope = (() => {
       if (!gdLabels) return null;
@@ -134,6 +165,7 @@ export class SearchService {
       pageSize,
       filters,
       rcRegionIds: Array.isArray(rcRegionIds) ? rcRegionIds : null,
+      rcRegionCenterNames: Array.isArray(rcRegionCenterNames) ? rcRegionCenterNames : null,
       gdCountryLabels: Array.isArray(gdScope) ? gdScope : null,
     });
   }

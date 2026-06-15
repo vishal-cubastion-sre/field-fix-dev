@@ -2,6 +2,7 @@ import express from 'express';
 import multer from 'multer';
 import path from 'path';
 import { CampaignNotificationController } from '../controllers/CampaignNotificationController.js';
+import { documentDownloadLimiter } from '../middleware/rateLimiters.js';
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -34,10 +35,10 @@ router.get('/pending/:level', CampaignNotificationController.getByPendingWith);
 router.get('/available-regions', CampaignNotificationController.getAvailableRegions);
 router.get('/available-countries', CampaignNotificationController.getAllCountries);
 router.post('/translate-content', CampaignNotificationController.translateContent);
-router.get('/:id/vin-list/download', CampaignNotificationController.downloadVinList);
+router.get('/:id/vin-list/download', documentDownloadLimiter, CampaignNotificationController.downloadVinList);
 router.get('/:id', CampaignNotificationController.getById);
 router.get('/:id/available-countries', CampaignNotificationController.getAvailableCountries);
-router.get('/:id/documents/:docId/download', CampaignNotificationController.downloadDocument);
+router.get('/:id/documents/:docId/download', documentDownloadLimiter, CampaignNotificationController.downloadDocument);
 
 // Cascading release endpoints
 router.post('/:id/release-to-cs', CampaignNotificationController.releaseToCS);

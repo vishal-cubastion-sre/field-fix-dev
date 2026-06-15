@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Download, Loader2, Truck } from 'lucide-react';
-import { API_URL, api } from '../../../lib/api';
+import { api } from '../../../lib/api';
+import { parseUuid } from '../../../utils/parseRouteId';
 import type { DBFieldFix } from '../../../lib/api';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
@@ -89,27 +90,11 @@ export function VinPreviewDialog({
   const pageRows = filtered.slice(start, start + PAGE_SIZE);
 
   const handleExport = async () => {
-    if (!fieldFixId) return;
+    const safeFieldFixId = parseUuid(fieldFixId);
+    if (!safeFieldFixId) return;
     setExporting(true);
     try {
-      const token = localStorage.getItem('token');
-      const res = await fetch(
-        `${API_URL}/api/field-fixes/${fieldFixId}/documents/vin_list/download`,
-        {
-          headers: token ? { Authorization: `Bearer ${token}` } : {},
-        },
-      );
-      if (!res.ok) throw new Error('Download failed');
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      const label = fieldFixLabel || data?.name || data?.wsc_code || fieldFixId;
-      a.download = `VIN_List_${label}.xlsx`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
+      await api.fieldFixes.downloadDocumentToFile(safeFieldFixId, 'vin_list');
     } catch {
       // Silent failure — leave dialog open so user can retry
     } finally {

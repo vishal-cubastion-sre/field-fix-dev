@@ -13,10 +13,15 @@ import { resolvePathInsideRoot } from '../../utils/safePath.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 /** Generated outputs live next to other backend assets (same level as `create_ff_documents`). */
-const LOCAL_ROOT_SEGMENT = 'field_fix_documents';
+export const LOCAL_ROOT_SEGMENT = 'field_fix_documents';
 
 function backendRootDir() {
   return path.join(__dirname, '..', '..');
+}
+
+/** Absolute path to the on-disk root for generated field-fix documents (path-traversal guard target). */
+export function fieldFixLocalDocumentsStorageRoot() {
+  return path.join(backendRootDir(), LOCAL_ROOT_SEGMENT);
 }
 
 /**
@@ -80,7 +85,7 @@ export async function persistGeneratedFieldFixDocument({
 
   const persistedFileName = `${ts}_${roleSeg}_${docType}${regionPart}_${ff8}_${base}${extFromType}`;
 
-  const storageRoot = path.join(backendRootDir(), LOCAL_ROOT_SEGMENT);
+  const storageRoot = fieldFixLocalDocumentsStorageRoot();
   const relDir = path.join(LOCAL_ROOT_SEGMENT, ffId, roleSeg);
   const absDir = resolvePathInsideRoot(path.join(storageRoot, ffId, roleSeg), storageRoot);
   fs.mkdirSync(absDir, { recursive: true });

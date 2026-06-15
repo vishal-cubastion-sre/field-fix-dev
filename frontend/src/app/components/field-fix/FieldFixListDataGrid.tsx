@@ -21,6 +21,7 @@ import {
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "../ui/sheet";
 import { cn } from "../ui/utils";
 import { Eye, Search, RotateCcw, Check, Loader2 } from "lucide-react";
+import { toast } from "sonner";
 import { useTranslation } from "react-i18next";
 import "../../../modules/user-management/styles/Common.css";
 import "../../../modules/user-management/pages/ManageUsers.css";
@@ -38,8 +39,29 @@ import {
   type DrilldownPanelKey,
 } from "./releaseDrilldown";
 import type { FieldFixGetByIdScope } from "./FieldFixListRoute";
+import { FieldFixListColumnFilterHeader } from "./FieldFixListColumnFilters";
+import type { FieldFixColumnFilters, FieldFixColumnFilterLovs } from "../../../lib/fieldFixColumnFilters";
 
 export type FieldFixListGridLayout = "compact" | "wide";
+
+export interface FieldFixListColumnFilterBundle {
+  columnFilterDraft: FieldFixColumnFilters;
+  columnFilters: FieldFixColumnFilters;
+  patchColumnFilterDraft: (patch: Partial<FieldFixColumnFilters>) => void;
+  applyColumnFilters: () => void;
+  clearColumnFilter: (columnId: string) => void;
+  isColumnFilterActive: (key: keyof FieldFixColumnFilters) => boolean;
+  openFilterColumn: string | null;
+  setOpenFilterColumn: (id: string | null) => void;
+  openColumnFilter: (id: string) => void;
+  filterLovs: FieldFixColumnFilterLovs;
+  countrySearch: string;
+  setCountrySearch: (v: string) => void;
+  regionSearch: string;
+  setRegionSearch: (v: string) => void;
+  modelSearch: string;
+  setModelSearch: (v: string) => void;
+}
 
 export type FieldFixStatusBadgeVariant = "draft" | "pending" | "released" | "returned" | "onHold" | "default";
 
@@ -50,6 +72,7 @@ export interface FieldFixListDataGridProps {
   onViewDetail: (fieldFix: FieldFix) => void;
   getStatusBadgeVariant: (status: string) => FieldFixStatusBadgeVariant;
   getStatusLabel: (ff: FieldFix) => string;
+  columnFilterBundle?: FieldFixListColumnFilterBundle;
 }
 
 function TableColumnHeaderLabel({ label, className }: { label: string; className?: string }) {
@@ -174,8 +197,9 @@ export function FieldFixListDataGrid({
   onViewDetail,
   getStatusBadgeVariant,
   getStatusLabel,
+  columnFilterBundle,
 }: FieldFixListDataGridProps) {
-  const [falconOverrides, setFalconOverrides] = useState<Record<string, boolean>>({});
+  const [falconSyncingId, setFalconSyncingId] = useState<string | null>(null);
   const [activeDrilldown, setActiveDrilldown] = useState<DrilldownPanelKey | null>(null);
   const [drilldownFieldFix, setDrilldownFieldFix] = useState<FieldFix | null>(null);
   const [drilldownDetails, setDrilldownDetails] = useState<Record<string, DBFieldFix>>({});
@@ -185,10 +209,54 @@ export function FieldFixListDataGrid({
 
   const wideLayout = layout === "wide";
 
+  const filterHeader = (columnId: string, title: string, className?: string) => {
+    if (!columnFilterBundle) {
+      return <TableColumnHeaderLabel label={title} className={className} />;
+    }
+    return (
+      <FieldFixListColumnFilterHeader
+        columnId={columnId}
+        title={title}
+        headerClassName={className}
+        draft={columnFilterBundle.columnFilterDraft}
+        applied={columnFilterBundle.columnFilters}
+        patchDraft={columnFilterBundle.patchColumnFilterDraft}
+        onApply={columnFilterBundle.applyColumnFilters}
+        onClearColumnFilter={columnFilterBundle.clearColumnFilter}
+        isActive={columnFilterBundle.isColumnFilterActive}
+        openFilterColumn={columnFilterBundle.openFilterColumn}
+        onOpenChange={columnFilterBundle.setOpenFilterColumn}
+        onOpen={columnFilterBundle.openColumnFilter}
+        lovs={columnFilterBundle.filterLovs}
+        countrySearch={columnFilterBundle.countrySearch}
+        setCountrySearch={columnFilterBundle.setCountrySearch}
+        regionSearch={columnFilterBundle.regionSearch}
+        setRegionSearch={columnFilterBundle.setRegionSearch}
+        modelSearch={columnFilterBundle.modelSearch}
+        setModelSearch={columnFilterBundle.setModelSearch}
+      />
+    );
+  };
+
   const isFalconSyncedFor = (ff: FieldFix) => {
-    if (falconOverrides[ff.id] !== undefined) return falconOverrides[ff.id];
-    if (ff.falconSynced !== undefined) return ff.falconSynced;
-    return ff.status === "released";
+    if (ff.falconSynced === true) return true;
+    if (ff.falconSynced === false) return false;
+    return false;
+  };
+
+  const handleFalconSync = async (ff: FieldFix, e: MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    if (falconSyncingId) return;
+    setFalconSyncingId(ff.id);
+    try {
+      const res = await api.fieldFixes.syncFalconById(ff.id);
+      toast.success(res.message || t("fieldFix.falconStatusSynced"));
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Falcon sync failed";
+      toast.error(msg);
+    } finally {
+      setFalconSyncingId(null);
+    }
   };
 
   const wideHeaderCellClass =
@@ -257,7 +325,8 @@ export function FieldFixListDataGrid({
 
   return (
     <>
-        <div className="users-table-container ff-field-fix-list-scroll">
+        <div className="relative users-table-container ff-field-fix-list-scroll">
+          <div>
           <Table
             variant={wideLayout ? "default" : "data"}
             withScrollContainer={false}
@@ -285,28 +354,28 @@ export function FieldFixListDataGrid({
                         <TableColumnHeaderLabel label={t("fieldFix.thFieldFixName")} />
                       </TableHead>
                       <TableHead className={`${wideHeaderCellClass} w-[80px] min-w-[80px]`}>
-                        <TableColumnHeaderLabel label={t("fieldFix.thFieldFixType")} />
+                        {filterHeader("type", t("fieldFix.thFieldFixType"))}
                       </TableHead>
                       <TableHead className={`${wideHeaderCellClass} w-[114px] min-w-[114px]`}>
                         <TableColumnHeaderLabel label={t("fieldFix.thFalconSyncStatus")} />
                       </TableHead>
                       <TableHead className={`${wideHeaderCellClass} w-[117px] min-w-[117px]`}>
-                        <TableColumnHeaderLabel label={t("fieldFix.thReleaseDateQm")} />
+                        {filterHeader("releaseDate", t("fieldFix.thReleaseDateQm"))}
                       </TableHead>
                       <TableHead className={`${wideHeaderCellClass} w-[117px] min-w-[117px]`}>
                         <TableColumnHeaderLabel label={t("fieldFix.thReleaseDateCs")} />
                       </TableHead>
                       <TableHead className={`${wideHeaderCellClass} w-[110px] min-w-[110px]`}>
-                        <TableColumnHeaderLabel label={t("fieldFix.thCftNo")} />
+                        {filterHeader("cft", t("fieldFix.thCftNo"))}
                       </TableHead>
                       <TableHead className={`${wideHeaderCellClass} w-[220px] min-w-[220px]`}>
-                        <TableColumnHeaderLabel label={t("fieldFix.thWscCode")} />
+                        {filterHeader("wsc", t("fieldFix.thWscCode"))}
                       </TableHead>
                       <TableHead className={`${wideHeaderCellClass} w-[110px] min-w-[110px]`}>
-                        <TableColumnHeaderLabel label={t("fieldFix.thCountry")} />
+                        {filterHeader("country", t("fieldFix.thCountry"))}
                       </TableHead>
                       <TableHead className={`${wideHeaderCellClass} w-[100px] min-w-[100px]`}>
-                        <TableColumnHeaderLabel label={t("fieldFix.thRegion")} />
+                        {filterHeader("region", t("fieldFix.thRegion"))}
                       </TableHead>
                       <TableHead className={`${wideHeaderCellClass} w-[113px] min-w-[113px]`}>
                         <TableColumnHeaderLabel label={t("fieldFix.thVinAffected")} />
@@ -315,7 +384,7 @@ export function FieldFixListDataGrid({
                         <TableColumnHeaderLabel label={t("fieldFix.thVinCompleted")} />
                       </TableHead>
                       <TableHead className={`${wideHeaderCellClass} w-[101px] min-w-[101px]`}>
-                        <TableColumnHeaderLabel label={t("fieldFix.thCompletePct")} />
+                        {filterHeader("vinCompletion", t("fieldFix.thCompletePct"))}
                       </TableHead>
                       <TableHead className={`${wideHeaderCellClass} w-[100px] min-w-[100px]`}>
                         <TableColumnHeaderLabel label={t("fieldFix.thPendingVins")} />
@@ -347,31 +416,31 @@ export function FieldFixListDataGrid({
                         <TableColumnHeaderLabel label={t("fieldFix.thFieldFixName")} />
                       </TableHead>
                       <TableHead className="text-slate-700 font-semibold text-xs uppercase tracking-wider py-3.5">
-                        <TableColumnHeaderLabel label={t("fieldFix.thType")} />
+                        {filterHeader("type", t("fieldFix.thType"))}
                       </TableHead>
                       <TableHead className="text-slate-700 font-semibold text-xs uppercase tracking-wider py-3.5">
-                        <TableColumnHeaderLabel label={t("fieldFix.thWscCode")} />
+                        {filterHeader("wsc", t("fieldFix.thWscCode"))}
                       </TableHead>
                       <TableHead className="text-slate-700 font-semibold text-xs uppercase tracking-wider py-3.5">
-                        <TableColumnHeaderLabel label={t("fieldFix.thCountry")} />
+                        {filterHeader("country", t("fieldFix.thCountry"))}
                       </TableHead>
                       <TableHead className="text-slate-700 font-semibold text-xs uppercase tracking-wider py-3.5">
-                        <TableColumnHeaderLabel label={t("fieldFix.thRegion")} />
+                        {filterHeader("region", t("fieldFix.thRegion"))}
                       </TableHead>
                       <TableHead className="text-slate-700 font-semibold text-xs uppercase tracking-wider py-3.5">
-                        <TableColumnHeaderLabel label={t("fieldFix.thQmCode")} />
+                        {filterHeader("qm", t("fieldFix.thQmCode"))}
                       </TableHead>
                       <TableHead className="text-slate-700 font-semibold text-xs uppercase tracking-wider py-3.5">
-                        <TableColumnHeaderLabel label={t("fieldFix.thStatus")} />
+                        {filterHeader("status", t("fieldFix.thStatus"))}
                       </TableHead>
                       <TableHead className="text-slate-700 font-semibold text-xs uppercase tracking-wider py-3.5">
-                        <TableColumnHeaderLabel label={t("fieldFix.thReleaseDate")} />
+                        {filterHeader("releaseDate", t("fieldFix.thReleaseDate"))}
                       </TableHead>
                       <TableHead className="text-slate-700 font-semibold text-xs uppercase tracking-wider py-3.5">
                         <TableColumnHeaderLabel label={t("fieldFix.thTargetDate")} />
                       </TableHead>
                       <TableHead className="text-slate-700 font-semibold text-xs uppercase tracking-wider py-3.5">
-                        <TableColumnHeaderLabel label={t("fieldFix.thModel")} />
+                        {filterHeader("model", t("fieldFix.thModel"))}
                       </TableHead>
                       <TableHead className="text-slate-700 font-semibold text-xs uppercase tracking-wider py-3.5">
                         <TableColumnHeaderLabel label={t("fieldFix.thVinAffected")} />
@@ -380,7 +449,7 @@ export function FieldFixListDataGrid({
                         <TableColumnHeaderLabel label={t("fieldFix.thVinCompleted")} />
                       </TableHead>
                       <TableHead className="text-slate-700 font-semibold text-xs uppercase tracking-wider py-3.5">
-                        <TableColumnHeaderLabel label={t("fieldFix.thVinCompletionPct")} />
+                        {filterHeader("vinCompletion", t("fieldFix.thVinCompletionPct"))}
                       </TableHead>
                       <TableHead className="text-slate-700 font-semibold text-xs uppercase tracking-wider py-3.5">
                         <TableColumnHeaderLabel label={t("fieldFix.thVersion")} />
@@ -456,12 +525,14 @@ export function FieldFixListDataGrid({
                                 <button
                                   type="button"
                                   className={cn(fieldFixTableTagButtonClass, tagPalette.inProgress)}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setFalconOverrides((prev) => ({ ...prev, [ff.id]: true }));
-                                  }}
+                                  disabled={falconSyncingId === ff.id}
+                                  onClick={(e) => void handleFalconSync(ff, e)}
                                 >
-                                  <RotateCcw className="h-3 w-3 shrink-0" />
+                                  {falconSyncingId === ff.id ? (
+                                    <Loader2 className="h-3 w-3 shrink-0 animate-spin" />
+                                  ) : (
+                                    <RotateCcw className="h-3 w-3 shrink-0" />
+                                  )}
                                   {t("fieldFix.falconStatusSync")}
                                 </button>
                               )}
@@ -680,6 +751,7 @@ export function FieldFixListDataGrid({
                 )}
               </TableBody>
             </Table>
+          </div>
         </div>
 
       {activeDrilldown && drilldownFieldFix ? (

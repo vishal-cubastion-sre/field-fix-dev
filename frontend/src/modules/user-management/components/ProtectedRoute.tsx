@@ -1,5 +1,6 @@
 import React from 'react';
 import { Navigate } from 'react-router-dom';
+import { authEntryRoute } from '../../../lib/authEntry';
 import { useAuth } from '../../../context/AuthContext';
 
 interface ProtectedRouteProps {
@@ -21,7 +22,7 @@ const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
   if (loading) return null;
 
   if (!isAuthenticated) {
-    return <Navigate to="/login" replace />;
+    return <Navigate to={authEntryRoute()} replace />;
   }
 
   if (requiredPermissions?.length) {

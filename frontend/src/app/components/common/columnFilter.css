@@ -1,0 +1,28 @@
+.column-filter-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.125rem;
+  margin-left: 0.125rem;
+  border: none;
+  background: transparent;
+  color: #9ca3af;
+  cursor: pointer;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+
+.column-filter-trigger:hover {
+  color: #4b5563;
+}
+
+.column-filter-trigger--active {
+  color: #d80c0c;
+}
+
+.column-filter-th-inner {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex-wrap: nowrap;
+}

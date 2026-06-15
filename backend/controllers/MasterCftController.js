@@ -197,10 +197,14 @@ export class MasterCftController {
       const result = await MasterCftService.syncToD2sApi(cftNumber);
       res.json(result);
     } catch (error) {
-      if (error.message.includes('D2S')) {
-        return res.status(503).json({ error: error.message, success: false });
+      if (error.message === 'CFT Number not found') {
+        return res.status(404).json({ error: error.message, success: false });
       }
-      next(error);
+      const status =
+        error.statusCode && error.statusCode >= 400 && error.statusCode !== 200
+          ? error.statusCode
+          : 502;
+      return res.status(status).json({ error: error.message, success: false });
     }
   }
 }

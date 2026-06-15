@@ -101,6 +101,19 @@ class User {
     return result.rows[0] || null;
   }
 
+  /** SSO / IAM short id (oauth2-proxy X-Auth-Request-User or Azure oid in email claim). */
+  static async findBySsoIdForAuth(ssoId) {
+    const trimmed = (ssoId || '').trim();
+    if (!trimmed) return null;
+    const result = await pool.query(
+      `SELECT id, email, password_hash, is_active
+       FROM users
+       WHERE sso_id IS NOT NULL AND LOWER(sso_id) = LOWER($1)`,
+      [trimmed]
+    );
+    return result.rows[0] || null;
+  }
+
   static async findAll(filters = {}) {
     let queryText = `${USER_WITH_RELATIONS_QUERY} WHERE 1=1`;
     const params = [];

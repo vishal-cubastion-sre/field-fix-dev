@@ -3,8 +3,8 @@ import { api } from "../lib/api";
 import type { FieldFixSearchRow, VinSearchRow } from "../lib/api";
 
 export interface ReportsGalleryFilters {
-  regionId: string;
-  countryId: string;
+  regionIds: string[];
+  countryIds: string[];
   fieldFixType: string;
   vehicleModelId: string;
   completionStatus: string;
@@ -25,8 +25,8 @@ export function filtersToApiParams(
   tab: ReportsGalleryTab,
 ): Record<string, string> {
   const p: Record<string, string> = {};
-  if (filters.regionId) p.region_id = filters.regionId;
-  if (filters.countryId) p.country_id = filters.countryId;
+  if (filters.regionIds.length > 0) p.region_ids = filters.regionIds.join(",");
+  if (filters.countryIds.length > 0) p.country_ids = filters.countryIds.join(",");
   if (filters.fieldFixType) p.type = filters.fieldFixType;
   if (filters.vehicleModelId) p.vehicle_model_id = filters.vehicleModelId;
   if (filters.fieldFixId) p.field_fix_id = filters.fieldFixId;

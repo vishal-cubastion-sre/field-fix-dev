@@ -28,6 +28,7 @@ import {
   formatFieldFixListStatusForRow,
 } from "../utils/fieldFixListI18n";
 import { FieldFixListDataGrid } from "./field-fix/FieldFixListDataGrid";
+import { buildFieldFixListColumnFilterBundle } from "./field-fix/fieldFixListColumnFilterBundle";
 
 type TabItem = {
   id: string;
@@ -52,18 +53,15 @@ export function FieldFixList({
     currentPage,
     totalPages,
     endIndex,
-    loading,
     tabCounts,
     searchQuery,
     setSearchQuery,
     setPage,
     exportCsv,
+    clearAllFilters,
   } = listQuery;
 
-  const clearAllFilters = () => {
-    setSearchQuery("");
-    setPage(1);
-  };
+  const columnFilterBundle = buildFieldFixListColumnFilterBundle(listQuery);
 
   const tabs: TabItem[] = useMemo(
     () =>
@@ -169,8 +167,6 @@ export function FieldFixList({
 
   const searchPlaceholder = usesFigmaWideHeaders ? t("fieldFix.searchFieldFixName") : t("fieldFix.searchNameCftWsc");
 
-  if (loading && items.length === 0) return null;
-
   return (
     <div className="manage-users-container">
       <PagePanel className="user-management-wrapper">
@@ -251,6 +247,7 @@ export function FieldFixList({
           onViewDetail={onViewDetail}
           getStatusBadgeVariant={getStatusBadgeVariant}
           getStatusLabel={getStatusLabel}
+          columnFilterBundle={columnFilterBundle}
         />
 
         <Pagination

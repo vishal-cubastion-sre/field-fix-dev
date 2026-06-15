@@ -71,10 +71,19 @@
 }
 
 .new-user-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
   padding: 0.5rem 1rem;
   border: 1px solid var(--Strokes-Primary, #D80C0C);
   color: #FF0000;
   border-radius: 8px;
+  background: #fff;
+  font-size: 0.875rem;
+  font-weight: 500;
+  text-decoration: none;
+  box-shadow: 0px 1px 2px 0px rgba(0, 0, 0, 0.05);
+  transition: background 0.2s;
 }
 
 .new-user-button:hover {
@@ -202,14 +211,31 @@
 }
 
 .clear-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
   padding: 0.5rem 1rem;
   border: 1px solid var(--Strokes-Primary, #D80C0C);
   color: #FF0000;
   border-radius: 8px;
+  background: #fff;
+  font-size: 0.875rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.2s, box-shadow 0.2s;
+  box-shadow: 0px 1px 2px 0px rgba(0, 0, 0, 0.05);
 }
 
-.clear-button:hover {
-  background: #fff3f3;
+button.clear-button {
+  border: 1px solid var(--Strokes-Primary, #D80C0C) !important;
+  padding: 0.5rem 1rem !important;
+  background: #fff !important;
+  font-weight: 500;
+}
+
+.clear-button:hover,
+button.clear-button:hover {
+  background: #fff3f3 !important;
 }
 
 .clear-button svg {

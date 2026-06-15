@@ -1,4 +1,5 @@
 import express from 'express';
+import { createLogger } from '../utils/logger.js';
 import {
   parseXmlOrThrow,
   parseVinListRequest,
@@ -6,6 +7,7 @@ import {
   buildErrorXml,
   buildVinListResponseXml,
   buildVinFileResponseXml,
+  toSafeFalconClientError,
 } from '../services/falconMock/xmlContract.js';
 import {
   isWsccodeAvailableInFalcon,
@@ -15,6 +17,7 @@ import {
 } from '../services/falconMock/sampleData.js';
 
 const router = express.Router();
+const log = createLogger('falconMock');
 
 // Raw text body for XML endpoints
 router.use(
@@ -85,7 +88,8 @@ router.post('/ffp/vin-list', async (req, res) => {
     res.setHeader('Content-Type', 'application/xml; charset=utf-8');
     return res.status(200).send(out);
   } catch (err) {
-    const msg = err?.message || 'Request failed';
+    log.warn('Falcon mock vin-list request failed', { code: err?.code, message: err?.message });
+    const clientErr = toSafeFalconClientError(err);
     res.setHeader('Content-Type', 'application/xml; charset=utf-8');
     return res
       .status(400)
@@ -93,8 +97,8 @@ router.post('/ffp/vin-list', async (req, res) => {
         buildErrorXml({
           interfaceNumber: header?.interfaceNumber,
           referenceId: header?.referenceId,
-          code: err?.code || 'ERROR',
-          message: msg,
+          code: clientErr.code,
+          message: clientErr.message,
         })
       );
   }
@@ -134,7 +138,8 @@ router.post('/ffp/vin-file', async (req, res) => {
     res.setHeader('Content-Type', 'application/xml; charset=utf-8');
     return res.status(200).send(out);
   } catch (err) {
-    const msg = err?.message || 'Request failed';
+    log.warn('Falcon mock vin-file request failed', { code: err?.code, message: err?.message });
+    const clientErr = toSafeFalconClientError(err);
     res.setHeader('Content-Type', 'application/xml; charset=utf-8');
     return res
       .status(400)
@@ -142,8 +147,8 @@ router.post('/ffp/vin-file', async (req, res) => {
         buildErrorXml({
           interfaceNumber: header?.interfaceNumber,
           referenceId: header?.referenceId,
-          code: err?.code || 'ERROR',
-          message: msg,
+          code: clientErr.code,
+          message: clientErr.message,
         })
       );
   }

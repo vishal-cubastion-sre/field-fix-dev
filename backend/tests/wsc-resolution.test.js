@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   isLegacyOthersWsc,
   pickOthersWscFromList,
+  pickWscForMarketBucket,
   resolveWscForVinSync
 } from '../services/wscResolutionService.js';
 
@@ -36,4 +37,41 @@ test('multi-WSC field fix: VIN country region picks matching WSC row', () => {
   );
   assert.equal(r.resolved_wsc_code, 'C10752');
   assert.equal(r.resolution_source, 'upload_country');
+});
+
+test('pickWscForMarketBucket prefers bucket id then bucket code', () => {
+  const wscCodes = [
+    { wsc_code: 'RC11017', wsc_market_bucket_id: 'b11', wsc_bucket_code: 'C11', region_id: 'reg-apac' },
+    { wsc_code: 'RC13019', wsc_market_bucket_id: 'b13', wsc_bucket_code: 'C13', region_id: 'reg-apac' },
+  ];
+  assert.equal(pickWscForMarketBucket(wscCodes, { bucketId: 'b13' }), 'RC13019');
+  assert.equal(pickWscForMarketBucket(wscCodes, { bucketCode: 'C11' }), 'RC11017');
+});
+
+test('multi-WSC same region: bucket disambiguates NZ vs TW', () => {
+  const sharedRegion = 'reg-apac';
+  const wscCodes = [
+    { wsc_code: 'RC11017', wsc_bucket_code: 'C11', region_id: sharedRegion },
+    { wsc_code: 'RC13019', wsc_bucket_code: 'C13', region_id: sharedRegion },
+  ];
+  const nz = resolveWscForVinSync(
+    {
+      countryId: 'c-nz',
+      countryRegionId: sharedRegion,
+      countryMarketBucketCode: 'C11',
+    },
+    wscCodes
+  );
+  const tw = resolveWscForVinSync(
+    {
+      countryId: 'c-tw',
+      countryRegionId: sharedRegion,
+      countryMarketBucketCode: 'C13',
+    },
+    wscCodes
+  );
+  assert.equal(nz.resolved_wsc_code, 'RC11017');
+  assert.equal(nz.resolution_source, 'upload_country_bucket');
+  assert.equal(tw.resolved_wsc_code, 'RC13019');
+  assert.equal(tw.resolution_source, 'upload_country_bucket');
 });

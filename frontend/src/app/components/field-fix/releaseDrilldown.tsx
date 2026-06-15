@@ -35,6 +35,11 @@ export type CountryDrilldownRow = {
   progress: number;
 };
 
+/** Country-level progress with region label (for RO market progress country breakup). */
+export type CountryMarketProgressRow = CountryDrilldownRow & {
+  region: string;
+};
+
 export function parseWscTokens(wsc: string | undefined): string[] {
   if (!wsc?.trim()) return [];
   return wsc
@@ -157,7 +162,11 @@ export function buildVinDrilldownRows(fieldFix: FieldFix, detail?: DBFieldFix | 
 
   return rawRows.map((row: Record<string, unknown>) => ({
     vin: drilldownText(row.vin) || '—',
-    wscCode: drilldownText(row.primary_wsc_code) || fieldFix.wscCode || '—',
+    wscCode:
+      drilldownText(row.resolved_wsc_code) ||
+      drilldownText(row.primary_wsc_code) ||
+      fieldFix.wscCode ||
+      '—',
     region:
       drilldownText(row.effective_region_name) ||
       drilldownText(row.vin_region_name) ||
@@ -175,14 +184,12 @@ export function buildVinDrilldownRows(fieldFix: FieldFix, detail?: DBFieldFix | 
 }
 
 export function buildWscDrilldownRows(fieldFix: FieldFix, vinRows: VinDrilldownRow[]): WscDrilldownRow[] {
-  const allCodes = uniqueNonEmpty([
-    ...parseWscTokens(fieldFix.wscCode),
-    ...vinRows.map((row) => row.wscCode),
-  ]);
+  const vinCodes = uniqueNonEmpty(vinRows.map((row) => row.wscCode));
+  const codes = vinCodes.length ? vinCodes : uniqueNonEmpty(parseWscTokens(fieldFix.wscCode));
 
-  const codes = allCodes.length ? allCodes : ['—'];
+  const resolvedCodes = codes.length ? codes : ['—'];
 
-  return codes.map((code) => {
+  return resolvedCodes.map((code) => {
     const matchingRows = vinRows.filter((row) => row.wscCode === code);
     return {
       wscCode: code,
@@ -241,6 +248,32 @@ export function buildCountryDrilldownRows(fieldFix: FieldFix, vinRows: VinDrilld
       progress,
     };
   });
+}
+
+/** Country-level metrics with region taken from the first VIN in each country group. */
+export function buildCountryMarketProgressRows(
+  fieldFix: FieldFix,
+  vinRows: VinDrilldownRow[],
+): CountryMarketProgressRow[] {
+  const regionByCountry = new Map<string, string>();
+  vinRows.forEach((row) => {
+    const country = row.country || fieldFix.countryName || '—';
+    if (!regionByCountry.has(country)) {
+      regionByCountry.set(
+        country,
+        row.region || fieldFix.regionCenter || fieldFix.regionCode || '—',
+      );
+    }
+  });
+
+  return buildCountryDrilldownRows(fieldFix, vinRows).map((r) => ({
+    ...r,
+    region:
+      regionByCountry.get(r.country) ||
+      fieldFix.regionCenter ||
+      fieldFix.regionCode ||
+      '—',
+  }));
 }
 
 export function DrilldownMetric({

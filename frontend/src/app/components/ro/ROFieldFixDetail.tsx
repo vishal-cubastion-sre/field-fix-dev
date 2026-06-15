@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { FieldFix } from "../../App";
 import { api } from "../../../lib/api";
@@ -8,6 +8,8 @@ import type {
   ApprovalHistoryEntry,
   RegionReleaseEntry,
   FieldFixGdRecipientUser,
+  FieldFixDocument,
+  DocumentSharePickItem,
 } from "../../../lib/api";
 import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
@@ -33,20 +35,24 @@ import {
   Send,
   PauseCircle,
   Upload,
+  Trash2,
   Car,
   Bell,
 } from "lucide-react";
+import { toast } from "sonner";
+import { cn } from "../ui/utils";
 import {
-  DocumentPreview,
   normalizeToStandardVinRow,
   FieldFixPartsPanel,
   FieldFixVehicleDetailPanel,
   FieldFixRegionDocumentCascade,
-  FieldFixAdditionalDocumentsPanel,
+  RoReleasedDocumentsPanel,
+  GdDealerDocumentsPanel,
 } from "../field-fix";
 import {
   buildPipelineMilestones,
   formatPipelineMilestoneStatusLine,
+  type ScopedRoRelease,
 } from "../field-fix/buildPipelineMilestones";
 import type { WorkProcedure } from "../field-fix";
 import { FieldFixOverviewSection } from "../field-fix/FieldFixOverviewSection";
@@ -55,10 +61,11 @@ import { buildVersionTimeline } from "../field-fix/buildVersionTimeline";
 import {
   buildVinDrilldownRows,
   buildCountryDrilldownRows,
-  buildRegionDrilldownRows,
+  buildCountryMarketProgressRows,
 } from "../field-fix/releaseDrilldown";
 import { VersionHistoryDialog } from "../VersionHistoryDialog";
-import { cn } from "../ui/utils";
+import { FieldFixVersionViewerDialog } from "../field-fix/FieldFixVersionViewerDialog";
+import type { FieldFixScopeQuery } from "../../../lib/api";
 import "../../../modules/user-management/styles/Common.css";
 import { useTranslation } from "react-i18next";
 
@@ -91,6 +98,27 @@ const RO_STATUS_LABEL_KEYS: Record<string, string> = {
   returned_to_creator: "statusReturnedToCreator",
 };
 
+/** Matches dashboard "New Field Fix" — red outline primary action */
+const RO_PRIMARY_ACTION_BUTTON_CLASS =
+  "h-10 min-w-[72px] gap-2 rounded-[8px] !border !border-[#D80C0C] !bg-white px-5 text-[14px] font-semibold !text-[#D80C0C] shadow-none hover:!bg-[#FEF2F2] disabled:!border-[#D80C0C] disabled:!text-[#D80C0C] disabled:opacity-50";
+
+function findScopedRegionRelease(
+  releases: RegionReleaseEntry[],
+  roRegionId?: string | null,
+): RegionReleaseEntry | null {
+  const scope = roRegionId?.trim();
+  if (!scope) return null;
+  const scopeLower = scope.toLowerCase();
+  return (
+    releases.find(
+      (row) =>
+        String(row.region_id) === scope ||
+        String(row.region_name ?? "").trim().toLowerCase() === scopeLower ||
+        String(row.region_code ?? "").trim().toLowerCase() === scopeLower,
+    ) ?? null
+  );
+}
+
 export function ROFieldFixDetail({
   fieldFix,
   roRegionId,
@@ -103,8 +131,9 @@ export function ROFieldFixDetail({
   const navigate = useNavigate();
   const isGdView = variant === "gd";
   const [activeTab, setActiveTab] = useState("overview");
-  const [activeDocTab, setActiveDocTab] = useState<"cover_letter" | "work_order">("cover_letter");
+  const [activeDocRegionId, setActiveDocRegionId] = useState<string | null>(null);
   const [showVersionHistory, setShowVersionHistory] = useState(false);
+  const [viewingVersion, setViewingVersion] = useState<string | null>(null);
   const [parts, setParts] = useState<FieldFixPart[]>([]);
   const [partsLoading, setPartsLoading] = useState(false);
   const [approvalHistory, setApprovalHistory] = useState<ApprovalHistoryEntry[]>([]);
@@ -120,6 +149,17 @@ export function ROFieldFixDetail({
   const [gdRecipientsHint, setGdRecipientsHint] = useState<string | null>(null);
   /** New country selections for this release (already released countries stay visible but are not selectable). */
   const [selectedGdCountries, setSelectedGdCountries] = useState<string[]>([]);
+  const [releaseModalDocs, setReleaseModalDocs] = useState<FieldFixDocument[]>([]);
+  const [releaseModalDocsLoading, setReleaseModalDocsLoading] = useState(false);
+  const [releaseModalUploading, setReleaseModalUploading] = useState(false);
+  const [releaseModalDeletingId, setReleaseModalDeletingId] = useState<string | null>(null);
+  const [releaseModalDragging, setReleaseModalDragging] = useState(false);
+  const releaseModalFileInputRef = useRef<HTMLInputElement>(null);
+  const [cascadePickLoading, setCascadePickLoading] = useState(false);
+  const [cascadePickItems, setCascadePickItems] = useState<DocumentSharePickItem[]>([]);
+  const [selectedCascadeDocIds, setSelectedCascadeDocIds] = useState<string[]>([]);
+  const [gdDealerDocs, setGdDealerDocs] = useState<FieldFixDocument[]>([]);
+  const [gdDealerDocsLoading, setGdDealerDocsLoading] = useState(false);
   /**
    * Full DBFieldFix payload (with `vins` array), scoped server-side to the
    * RO region or GD country. Used by the Market progress tab to aggregate
@@ -134,10 +174,18 @@ export function ROFieldFixDetail({
     api.parts.getByFieldFix(fieldFix.id).then(setParts).catch(() => setParts([])).finally(() => setPartsLoading(false));
   }, [fieldFix?.id, fieldFix?.partsNotApplicable]);
 
-  useEffect(() => {
+  const refreshRegionReleases = useCallback(() => {
     if (!fieldFix?.id) return;
-    api.fieldFixes.getRegionReleases(fieldFix.id).then(setRegionReleases).catch(() => setRegionReleases([]));
-  }, [fieldFix?.id]);
+    const opts =
+      !isGdView && roRegionId != null && String(roRegionId).trim() !== ""
+        ? { rc_region_id: String(roRegionId).trim(), portal_role: "ro" as const }
+        : undefined;
+    api.fieldFixes.getRegionReleases(fieldFix.id, opts).then(setRegionReleases).catch(() => setRegionReleases([]));
+  }, [fieldFix?.id, isGdView, roRegionId]);
+
+  useEffect(() => {
+    refreshRegionReleases();
+  }, [refreshRegionReleases]);
 
   useEffect(() => {
     if (!fieldFix?.id) return;
@@ -209,44 +257,150 @@ export function ROFieldFixDetail({
       .finally(() => setGdRecipientsLoading(false));
   }, [isGdView, showReleaseToGdModal, fieldFix?.id, roRegionId, t]);
 
+  const refreshReleaseModalDocs = useCallback(async () => {
+    if (!fieldFix?.id) return;
+    setReleaseModalDocsLoading(true);
+    try {
+      const rows = await api.fieldFixes.listDocuments(fieldFix.id, {
+        rc_region_id: roRegionId ?? undefined,
+        portal_role: "ro",
+      });
+      const dealer = (Array.isArray(rows) ? rows : []).filter((d) => d.document_type === "other");
+      setReleaseModalDocs(dealer);
+    } catch {
+      setReleaseModalDocs([]);
+    } finally {
+      setReleaseModalDocsLoading(false);
+    }
+  }, [fieldFix?.id, roRegionId]);
+
+  const refreshCascadePicklist = useCallback(async () => {
+    if (!fieldFix?.id) return;
+    setCascadePickLoading(true);
+    try {
+      const pick = await api.fieldFixes.getRcGdCascadePicklist(fieldFix.id, roRegionId);
+      const items = pick.items || [];
+      setCascadePickItems(items);
+      const defaults =
+        pick.default_selected_ids?.length > 0
+          ? pick.default_selected_ids
+          : items.filter((i) => i.selected).map((i) => i.id);
+      setSelectedCascadeDocIds(defaults);
+    } catch {
+      setCascadePickItems([]);
+      setSelectedCascadeDocIds([]);
+    } finally {
+      setCascadePickLoading(false);
+    }
+  }, [fieldFix?.id, roRegionId]);
+
+  useEffect(() => {
+    if (isGdView || !showReleaseToGdModal || !fieldFix?.id) return;
+    void refreshReleaseModalDocs();
+    void refreshCascadePicklist();
+  }, [isGdView, showReleaseToGdModal, fieldFix?.id, refreshReleaseModalDocs, refreshCascadePicklist]);
+
+  const RELEASE_MODAL_ACCEPT =
+    ".pdf,.doc,.docx,.xls,.xlsx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+  const handleReleaseModalFiles = useCallback(
+    async (files: File[]) => {
+      if (!fieldFix?.id || files.length === 0) return;
+      setReleaseModalUploading(true);
+      try {
+        const { documents } = await api.fieldFixes.uploadGdDealerDocuments(fieldFix.id, files);
+        const added = Array.isArray(documents) ? documents.length : files.length;
+        const newIds = (Array.isArray(documents) ? documents : []).map((d) => d.id).filter(Boolean);
+        toast.success(added === 1 ? "Document uploaded" : `${added} documents uploaded`);
+        await refreshReleaseModalDocs();
+        await refreshCascadePicklist();
+        if (newIds.length > 0) {
+          setSelectedCascadeDocIds((prev) => [...new Set([...prev, ...newIds])]);
+        }
+      } catch (e: unknown) {
+        const msg = e instanceof Error ? e.message : "Upload failed";
+        toast.error(msg);
+      } finally {
+        setReleaseModalUploading(false);
+        if (releaseModalFileInputRef.current) releaseModalFileInputRef.current.value = "";
+      }
+    },
+    [fieldFix?.id, refreshReleaseModalDocs],
+  );
+
+  const handleReleaseModalDelete = useCallback(
+    async (doc: FieldFixDocument) => {
+      if (!fieldFix?.id) return;
+      if (!window.confirm(`Delete "${doc.file_name}"? This cannot be undone.`)) return;
+      setReleaseModalDeletingId(doc.id);
+      try {
+        await api.fieldFixes.deleteDocument(fieldFix.id, doc.id);
+        toast.success("Document deleted");
+        await refreshReleaseModalDocs();
+        await refreshCascadePicklist();
+      } catch (e: unknown) {
+        const msg = e instanceof Error ? e.message : "Delete failed";
+        toast.error(msg);
+      } finally {
+        setReleaseModalDeletingId(null);
+      }
+    },
+    [fieldFix?.id, refreshReleaseModalDocs],
+  );
+
   const procedures: WorkProcedure[] = useMemo(
     () => mapApiProceduresToWork(fieldFix.procedures),
     [fieldFix.procedures]
   );
 
+  const versionScopeQuery: FieldFixScopeQuery = useMemo(() => {
+    const scope: FieldFixScopeQuery = { portal_role: isGdView ? "gd" : "ro" };
+    if (!isGdView && roRegionId != null && String(roRegionId).trim() !== "") {
+      scope.rc_region_id = String(roRegionId).trim();
+    }
+    if (isGdView && gdCountryFilter != null && String(gdCountryFilter).trim() !== "") {
+      scope.gd_country = String(gdCountryFilter).trim();
+    }
+    return scope;
+  }, [isGdView, roRegionId, gdCountryFilter]);
+
   /**
-   * Rows for the Market progress tab: one per market in scope. GD view groups
-   * by country (so a Swiss GD user sees "Switzerland", not the field fix's
-   * primary RC name); RO view groups by WSC region. Aggregates are derived
-   * from the server-scoped VIN list returned by `getById`.
+   * Rows for the Market progress tab. GD: one row per country in scope.
+   * RO/RC: one row per country with region label (country-level breakup).
+   * Aggregates come from the server-scoped VIN list returned by `getById`.
    */
   const marketRows = useMemo(() => {
     const hasVins = Array.isArray(detail?.vins) && detail.vins.length > 0;
-    if (!hasVins) return [] as Array<{
-      market: string;
-      total: number;
-      processed: number;
-      open: number;
-      progress: number;
-    }>;
-    const vinRows = buildVinDrilldownRows(fieldFix, detail);
-    if (isGdView) {
-      return buildCountryDrilldownRows(fieldFix, vinRows).map((r) => ({
-        market: r.country,
-        total: r.vinAffected,
-        processed: r.vinCompleted,
-        open: r.vinAffected - r.vinCompleted,
-        progress: r.progress,
-      }));
+    if (!hasVins) {
+      return [] as Array<{
+        region?: string;
+        country: string;
+        total: number;
+        processed: number;
+        open: number;
+        progress: number;
+      }>;
     }
-    return buildRegionDrilldownRows(fieldFix, vinRows).map((r) => ({
-      market: r.region,
-      total: r.vinAffected,
-      processed: r.vinCompleted,
-      open: r.vinAffected - r.vinCompleted,
-      progress: r.progress,
-    }));
+    const vinRows = buildVinDrilldownRows(fieldFix, detail);
+    const toMetrics = (country: string, vinAffected: number, vinCompleted: number, progress: number, region?: string) => ({
+      region,
+      country,
+      total: vinAffected,
+      processed: vinCompleted,
+      open: vinAffected - vinCompleted,
+      progress,
+    });
+    if (isGdView) {
+      return buildCountryDrilldownRows(fieldFix, vinRows).map((r) =>
+        toMetrics(r.country, r.vinAffected, r.vinCompleted, r.progress),
+      );
+    }
+    return buildCountryMarketProgressRows(fieldFix, vinRows).map((r) =>
+      toMetrics(r.country, r.vinAffected, r.vinCompleted, r.progress, r.region),
+    );
   }, [detail, fieldFix, isGdView]);
+
+  const marketProgressColSpan = isGdView ? 6 : 7;
 
   const countryPreviewNamesFromVins = useMemo(() => {
     const raw = Array.isArray(fieldFix.vinRows) ? fieldFix.vinRows : [];
@@ -261,6 +415,59 @@ export function ROFieldFixDetail({
     if (s.size === 0 && fallback) s.add(fallback);
     return [...s];
   }, [fieldFix.vinRows, fieldFix.countryName]);
+
+  const releasedToRoReleases = useMemo(
+    () => regionReleases.filter((r) => Boolean(r.released_to_rc_at && r.documents_generated_at)),
+    [regionReleases],
+  );
+
+  const isGdMarketReleased = useMemo(() => {
+    if (!isGdView) return false;
+    const released = fieldFix.gdReleaseCountries ?? detail?.gd_release_countries ?? [];
+    if (!Array.isArray(released) || released.length === 0) return false;
+    const market = gdCountryFilter != null ? String(gdCountryFilter).trim().toLowerCase() : "";
+    if (!market) return true;
+    return released.some((c) => String(c || "").trim().toLowerCase() === market);
+  }, [isGdView, fieldFix.gdReleaseCountries, detail?.gd_release_countries, gdCountryFilter]);
+
+  useEffect(() => {
+    if (!isGdView || !fieldFix?.id || !isGdMarketReleased) {
+      setGdDealerDocs([]);
+      return;
+    }
+    let cancelled = false;
+    setGdDealerDocsLoading(true);
+    api.fieldFixes
+      .listDocuments(fieldFix.id, { portal_role: "gd" })
+      .then((rows) => {
+        if (!cancelled) setGdDealerDocs(Array.isArray(rows) ? rows : []);
+      })
+      .catch(() => {
+        if (!cancelled) setGdDealerDocs([]);
+      })
+      .finally(() => {
+        if (!cancelled) setGdDealerDocsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isGdView, fieldFix?.id, isGdMarketReleased]);
+
+  useEffect(() => {
+    if (releasedToRoReleases.length === 0) {
+      setActiveDocRegionId(null);
+      return;
+    }
+    setActiveDocRegionId((prev) => {
+      if (prev && releasedToRoReleases.some((r) => r.region_id === prev)) return prev;
+      return releasedToRoReleases[0].region_id;
+    });
+  }, [releasedToRoReleases]);
+
+  const activeReleasedRegion = useMemo(
+    () => releasedToRoReleases.find((r) => r.region_id === activeDocRegionId) ?? null,
+    [releasedToRoReleases, activeDocRegionId],
+  );
 
   const versionTimeline = useMemo(
     () =>
@@ -284,6 +491,33 @@ export function ROFieldFixDetail({
     ],
   );
   const displayVersionLabel = versionTimeline[0]?.version ?? "1.0";
+
+  const scopedRegionRelease = useMemo(
+    () => findScopedRegionRelease(regionReleases, roRegionId),
+    [regionReleases, roRegionId],
+  );
+
+  const displayStatus = fieldFix.rcRegionScopedStatus ?? fieldFix.status;
+
+  const scopedRoRelease = useMemo<ScopedRoRelease | null>(() => {
+    if (scopedRegionRelease?.released_to_gd_at) {
+      return {
+        releasedToGdAt: scopedRegionRelease.released_to_gd_at,
+        releasedToGdBy: scopedRegionRelease.released_to_gd_by,
+      };
+    }
+    if (fieldFix.rcRegionReleasedToGdAt) {
+      return {
+        releasedToGdAt: fieldFix.rcRegionReleasedToGdAt,
+        releasedToGdBy: fieldFix.rcRegionReleasedToGdBy,
+      };
+    }
+    return { releasedToGdAt: null };
+  }, [
+    scopedRegionRelease,
+    fieldFix.rcRegionReleasedToGdAt,
+    fieldFix.rcRegionReleasedToGdBy,
+  ]);
 
   const getStatusColor = (status: string): "released" | "pending" | "draft" | "returned" | "onHold" | "default" => {
     switch (status) {
@@ -343,10 +577,12 @@ export function ROFieldFixDetail({
       await api.fieldFixes.roRelease(fieldFix.id, {
         countries: countriesToRelease,
         rcRegionId: roRegionId || undefined,
+        document_ids: selectedCascadeDocIds,
       });
       setShowReleaseToGdModal(false);
       setSelectedGdCountries([]);
       fetchApprovalHistory();
+      refreshRegionReleases();
       onRefresh?.();
     } catch (e) {
       console.error("Release to GD failed", e);
@@ -370,14 +606,26 @@ export function ROFieldFixDetail({
     }
   };
 
-  const handleDownload = async (type: "cover_letter" | "work_order" | "vin_list") => {
+  const handleDownload = async (
+    type: "cover_letter" | "work_order" | "vin_list",
+    regionIdOverride?: string | null,
+  ) => {
     try {
-      const opts: { roRegionId?: string; gdCountry?: string } = {};
+      const opts: {
+        regionId?: string;
+        roRegionId?: string;
+        gdCountry?: string;
+        portalRole?: "ro" | "gd";
+      } = {};
+      const scopedRegionId = regionIdOverride ?? activeDocRegionId ?? undefined;
+      if (scopedRegionId) opts.regionId = scopedRegionId;
       if (!isGdView && roRegionId != null && String(roRegionId).trim() !== "") {
         opts.roRegionId = String(roRegionId).trim();
+        opts.portalRole = "ro";
       }
       if (isGdView && gdCountryFilter != null && String(gdCountryFilter).trim() !== "") {
         opts.gdCountry = String(gdCountryFilter).trim();
+        opts.portalRole = "gd";
       }
       await api.fieldFixes.downloadDocumentToFile(fieldFix.id, type, opts);
     } catch (err) {
@@ -385,9 +633,12 @@ export function ROFieldFixDetail({
     }
   };
 
-  const isNewFromCshq = fieldFix.status === "pending_rc";
-  const canReleaseToGd = isNewFromCshq || fieldFix.status === "pending_gd";
-  const isReleasedToGd = fieldFix.status === "pending_gd" || fieldFix.status === "released";
+  const isReleasedToGd =
+    Boolean(scopedRegionRelease?.released_to_gd_at) ||
+    fieldFix.rcRegionReleasedToGd === true ||
+    displayStatus === "released";
+  const isNewFromCshq = displayStatus === "pending_rc";
+  const canReleaseToGd = Boolean(scopedRegionRelease?.released_to_rc_at) && !isReleasedToGd;
 
   return (
     <div className="w-full pb-16 animate-in fade-in duration-300" data-figma="1660-54296">
@@ -402,8 +653,8 @@ export function ROFieldFixDetail({
           <div>
             <div className="flex flex-wrap items-center gap-3 mb-2">
               <h1 className="text-2xl font-bold tracking-tight text-slate-900">{fieldFix.name}</h1>
-              <Badge variant={getStatusColor(fieldFix.status)} className="h-6 px-3 text-[11px] font-semibold uppercase tracking-wide">
-                {getStatusLabel(fieldFix.status)}
+              <Badge variant={getStatusColor(displayStatus)} className="h-6 px-3 text-[11px] font-semibold uppercase tracking-wide">
+                {getStatusLabel(displayStatus)}
               </Badge>
             </div>
             <p className="text-sm text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0">
@@ -455,7 +706,13 @@ export function ROFieldFixDetail({
               </Button>
             )}
             {!isGdView && canReleaseToGd && (
-              <Button size="sm" onClick={() => setShowReleaseToGdModal(true)} disabled={actionLoading}>
+              <Button
+                variant="outline"
+                size="sm"
+                className={RO_PRIMARY_ACTION_BUTTON_CLASS}
+                onClick={() => setShowReleaseToGdModal(true)}
+                disabled={actionLoading}
+              >
                 {actionLoading ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Send className="h-4 w-4 mr-2" />}
                 {actionLoading ? t("fieldFix.roReleasing") : t("fieldFix.roReleaseToGd")}
               </Button>
@@ -501,10 +758,12 @@ export function ROFieldFixDetail({
                   procedures={procedures}
                   approvalHistory={approvalHistory}
                 />
-                <FieldFixRegionDocumentCascade
-                  releases={regionReleases}
-                  highlightRegionId={!isGdView ? roRegionId : null}
-                />
+                {!isGdView && (
+                  <FieldFixRegionDocumentCascade
+                    releases={regionReleases}
+                    highlightRegionId={roRegionId}
+                  />
+                )}
               </div>
             </TabsContent>
 
@@ -523,13 +782,22 @@ export function ROFieldFixDetail({
                 <FieldFixVehicleDetailPanel
                   fieldFix={fieldFix}
                   userRole={isGdView ? "gd" : "ro"}
-                  onDownload={() => handleDownload("vin_list")}
+                  onDownload={() => handleDownload("vin_list", activeDocRegionId)}
+                  disableVinExport={!isGdView && releasedToRoReleases.length === 0}
                   countryPreviewNames={countryPreviewNamesFromVins}
                   vinListDownloadQuery={
                     !isGdView && roRegionId != null && String(roRegionId).trim() !== ""
-                      ? `rc_region_id=${encodeURIComponent(String(roRegionId).trim())}`
+                      ? [
+                          `rc_region_id=${encodeURIComponent(String(roRegionId).trim())}`,
+                          "portal_role=ro",
+                          activeDocRegionId
+                            ? `region_id=${encodeURIComponent(activeDocRegionId)}`
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join("&")
                       : isGdView && gdCountryFilter != null && String(gdCountryFilter).trim() !== ""
-                        ? `gd_country=${encodeURIComponent(String(gdCountryFilter).trim())}`
+                        ? `gd_country=${encodeURIComponent(String(gdCountryFilter).trim())}&portal_role=gd`
                         : undefined
                   }
                 />
@@ -538,162 +806,150 @@ export function ROFieldFixDetail({
 
             <TabsContent value="documents" className="mt-0">
               <div className="space-y-6">
-                {/* QM Documents — separate section */}
-                <Card className="border border-slate-200 rounded-xl shadow-sm overflow-hidden">
-                  <CardHeader className="bg-slate-50/50 border-b border-slate-100 py-4 flex flex-row items-center justify-between flex-wrap gap-4">
-                    <div>
-                      <CardTitle className="text-base font-bold text-slate-900">{t("fieldFix.roQmDocumentsTitle")}</CardTitle>
-                      <CardDescription className="text-slate-500 text-sm">{t("fieldFix.roQmDocumentsDesc")}</CardDescription>
-                    </div>
-                    <div className="flex gap-2">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className={
-                          activeDocTab === "cover_letter"
-                            ? "!border-[#6A7282] !bg-[#F5F6F8] !text-[#364153]"
-                            : "!border-slate-200 !text-slate-500"
-                        }
-                        onClick={() => setActiveDocTab("cover_letter")}
-                      >
-                        {t("fieldFix.coverLetter")}
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className={
-                          activeDocTab === "work_order"
-                            ? "!border-[#6A7282] !bg-[#F5F6F8] !text-[#364153]"
-                            : "!border-slate-200 !text-slate-500"
-                        }
-                        onClick={() => setActiveDocTab("work_order")}
-                      >
-                        {t("fieldFix.workOrder")}
-                      </Button>
-                    </div>
-                  </CardHeader>
-                  <CardContent className="p-0">
-                    <div className="p-4 min-h-[400px]">
-                      <DocumentPreview
-                        fieldFixId={fieldFix.id}
-                        type={activeDocTab}
-                        procedures={procedures}
-                        data={{
-                          name: fieldFix.name,
-                          wscCode: fieldFix.wscCode,
-                          ffQmCodeNumber: fieldFix.qmCode,
-                          regionName: fieldFix.regionCenter,
-                          regionCode: fieldFix.regionCode,
-                          vehicleCategory: fieldFix.vehicleCategory,
-                          vehicleModelName: fieldFix.vehicleModelName || t("fieldFix.overviewEmDash"),
-                          aggregateName: fieldFix.aggregate,
-                          laborHours: fieldFix.laborHours,
-                          totalVINs: fieldFix.totalVINs,
-                          budgetAllocated: fieldFix.budgetAllocated,
-                          cftNumber: fieldFix.cftNumber,
-                          cftType: fieldFix.cftType,
-                          workSummary: fieldFix.workSummary,
-                          workDescription: fieldFix.workDescription,
-                          qmReleaseDate: fieldFix.qmReleaseDate,
-                          targetEndDate: fieldFix.targetDate,
-                          campaignType: fieldFix.campaignType,
-                          mftbcAccountingOrder: fieldFix.mftbcAccountingOrder,
-                        }}
-                      />
-                    </div>
-                    <div className="px-4 pb-4">
-                      <Button variant="outline" size="sm" className="border-slate-200" onClick={() => handleDownload(activeDocTab)}>
-                        <FileDown className="h-4 w-4 mr-2" />
-                        {t("fieldFix.detailDownloadPdf")}
-                      </Button>
-                    </div>
-                  </CardContent>
-                </Card>
-
-                {/* QM additional uploads (read-only cascade) */}
-                {fieldFix.id && (
+                {isGdView ? (
                   <Card className="border border-slate-200 rounded-xl shadow-sm overflow-hidden">
                     <CardHeader className="bg-slate-50/50 border-b border-slate-100 py-4">
-                      <CardTitle className="text-base font-bold text-slate-900">QM additional documents</CardTitle>
-                      <CardDescription className="text-slate-500 text-sm">Documents the QM creator attached to this field fix.</CardDescription>
+                      <CardTitle className="text-base font-bold text-slate-900">
+                        {t("fieldFix.roCshqDocumentsTitleGd")}
+                      </CardTitle>
+                      <CardDescription className="text-slate-500 text-sm">
+                        {t("fieldFix.roCshqDocumentsDescGd")}
+                      </CardDescription>
                     </CardHeader>
                     <CardContent className="p-6">
-                      <FieldFixAdditionalDocumentsPanel
-                        fieldFixId={fieldFix.id}
-                        kind="qm_additional"
-                        canUpload={false}
-                        canDelete={false}
-                        emptyText="No QM documents available."
-                      />
+                      {!isGdMarketReleased ? (
+                        <div className="py-10 text-center text-slate-500 bg-slate-50 rounded-xl border border-dashed border-slate-200">
+                          <FileText className="h-10 w-10 mx-auto mb-3 opacity-50" />
+                          <p className="text-sm font-medium text-slate-700">
+                            {t("fieldFix.gdDealerDocumentsNotReleasedTitle")}
+                          </p>
+                          <p className="text-xs text-slate-500 mt-2 max-w-md mx-auto">
+                            {t("fieldFix.gdDealerDocumentsNotReleasedDesc")}
+                          </p>
+                        </div>
+                      ) : gdDealerDocsLoading ? (
+                        <div className="py-10 flex items-center justify-center text-sm text-slate-500">
+                          <Loader2 className="h-5 w-5 animate-spin mr-2" />
+                          {t("fieldFix.roLoadingMarkets")}
+                        </div>
+                      ) : gdDealerDocs.length === 0 ? (
+                        <div className="py-10 text-center text-slate-500 bg-slate-50 rounded-xl border border-dashed border-slate-200">
+                          <FileText className="h-10 w-10 mx-auto mb-3 opacity-50" />
+                          <p className="text-sm font-medium text-slate-700">
+                            {t("fieldFix.gdDealerDocumentsEmptyTitle")}
+                          </p>
+                          <p className="text-xs text-slate-500 mt-2 max-w-md mx-auto">
+                            {t("fieldFix.gdDealerDocumentsEmptyDesc")}
+                          </p>
+                        </div>
+                      ) : (
+                        <GdDealerDocumentsPanel
+                          fieldFixId={fieldFix.id}
+                          documents={gdDealerDocs}
+                          procedures={procedures}
+                          previewData={{
+                            name: fieldFix.name,
+                            wscCode: fieldFix.wscCode,
+                            ffQmCodeNumber: fieldFix.qmCode,
+                            regionName: fieldFix.regionCenter,
+                            regionCode: fieldFix.regionCode,
+                            vehicleCategory: fieldFix.vehicleCategory,
+                            vehicleModelName: fieldFix.vehicleModelName || t("fieldFix.overviewEmDash"),
+                            aggregateName: fieldFix.aggregate,
+                            laborHours: fieldFix.laborHours,
+                            totalVINs: fieldFix.totalVINs,
+                            budgetAllocated: fieldFix.budgetAllocated,
+                            cftNumber: fieldFix.cftNumber,
+                            cftType: fieldFix.cftType,
+                            workSummary: fieldFix.workSummary,
+                            workDescription: fieldFix.workDescription,
+                            qmReleaseDate: fieldFix.qmReleaseDate,
+                            targetEndDate: fieldFix.targetDate,
+                            campaignType: fieldFix.campaignType,
+                            mftbcAccountingOrder: fieldFix.mftbcAccountingOrder,
+                          }}
+                        />
+                      )}
                     </CardContent>
                   </Card>
-                )}
-
-                {/* Per-region uploads (read-only cascade for this RO's region) */}
-                {fieldFix.id && roRegionId && !isGdView && (
+                ) : releasedToRoReleases.length === 0 ? (
                   <Card className="border border-slate-200 rounded-xl shadow-sm overflow-hidden">
-                    <CardHeader className="bg-slate-50/50 border-b border-slate-100 py-4">
-                      <CardTitle className="text-base font-bold text-slate-900">Region-specific additional documents</CardTitle>
-                      <CardDescription className="text-slate-500 text-sm">Documents uploaded by CS-HQ / CS Approver for this region.</CardDescription>
-                    </CardHeader>
-                    <CardContent className="p-6">
-                      <FieldFixAdditionalDocumentsPanel
-                        fieldFixId={fieldFix.id}
-                        kind="region_additional"
-                        regionId={roRegionId}
-                        canUpload={false}
-                        canDelete={false}
-                        emptyText="No additional documents for this region."
-                      />
+                    <CardContent className="py-12 text-center">
+                      <FileText className="h-10 w-10 mx-auto mb-3 opacity-40 text-slate-400" />
+                      <p className="text-sm font-medium text-slate-700">{t("fieldFix.roNoCshqDocsTitle")}</p>
+                      <p className="text-xs text-slate-500 mt-2 max-w-md mx-auto">
+                        Regional documents will appear here after CS Approver releases this field fix to your region.
+                      </p>
                     </CardContent>
                   </Card>
+                ) : (
+                  <>
+                    <Card className="border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+                      <CardHeader className="bg-slate-50/50 border-b border-slate-100 py-4 flex flex-row items-center justify-between flex-wrap gap-4">
+                        <div>
+                          <CardTitle className="text-base font-bold text-slate-900">
+                            {t("fieldFix.roCshqDocumentsTitleRo")}
+                          </CardTitle>
+                          <CardDescription className="text-slate-500 text-sm">
+                            {activeReleasedRegion
+                              ? `${activeReleasedRegion.region_name || activeReleasedRegion.region_code || "Region"} · released ${activeReleasedRegion.released_to_rc_at ? new Date(activeReleasedRegion.released_to_rc_at).toLocaleDateString() : ""}`
+                              : t("fieldFix.roCshqDocumentsDescRo")}
+                          </CardDescription>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          {releasedToRoReleases.length > 1 &&
+                            releasedToRoReleases.map((r) => (
+                              <Button
+                                key={r.region_id}
+                                size="sm"
+                                variant="outline"
+                                className={
+                                  activeDocRegionId === r.region_id
+                                    ? "!border-[#6A7282] !bg-[#F5F6F8] !text-[#364153]"
+                                    : "!border-slate-200 !text-slate-500"
+                                }
+                                onClick={() => setActiveDocRegionId(r.region_id)}
+                              >
+                                {r.region_name || r.region_code || "Region"}
+                              </Button>
+                            ))}
+                        </div>
+                      </CardHeader>
+                      <CardContent className="p-0">
+                        {activeDocRegionId ? (
+                          <RoReleasedDocumentsPanel
+                            fieldFixId={fieldFix.id}
+                            regionId={activeDocRegionId}
+                            roRegionId={roRegionId}
+                            portalRole="ro"
+                            procedures={procedures}
+                            previewData={{
+                              name: fieldFix.name,
+                              wscCode: fieldFix.wscCode,
+                              ffQmCodeNumber: fieldFix.qmCode,
+                              regionName: activeReleasedRegion?.region_name ?? fieldFix.regionCenter,
+                              regionCode: activeReleasedRegion?.region_code ?? fieldFix.regionCode,
+                              vehicleCategory: fieldFix.vehicleCategory,
+                              vehicleModelName: fieldFix.vehicleModelName || t("fieldFix.overviewEmDash"),
+                              aggregateName: fieldFix.aggregate,
+                              laborHours: fieldFix.laborHours,
+                              totalVINs: fieldFix.totalVINs,
+                              budgetAllocated: fieldFix.budgetAllocated,
+                              cftNumber: fieldFix.cftNumber,
+                              cftType: fieldFix.cftType,
+                              workSummary: fieldFix.workSummary,
+                              workDescription: fieldFix.workDescription,
+                              qmReleaseDate: fieldFix.qmReleaseDate,
+                              targetEndDate: fieldFix.targetDate,
+                              campaignType: fieldFix.campaignType,
+                              mftbcAccountingOrder: fieldFix.mftbcAccountingOrder,
+                            }}
+                          />
+                        ) : null}
+                      </CardContent>
+                    </Card>
+                  </>
                 )}
-
-                {/* CS-HQ Documents — separate section (region-specific) */}
-                <Card className="border border-slate-200 rounded-xl shadow-sm overflow-hidden">
-                  <CardHeader className="bg-slate-50/50 border-b border-slate-100 py-4">
-                    <CardTitle className="text-base font-bold text-slate-900">
-                      {isGdView ? t("fieldFix.roCshqDocumentsTitleGd") : t("fieldFix.roCshqDocumentsTitleRo")}
-                    </CardTitle>
-                    <CardDescription className="text-slate-500 text-sm">
-                      {isGdView ? t("fieldFix.roCshqDocumentsDescGd") : t("fieldFix.roCshqDocumentsDescRo")}
-                    </CardDescription>
-                  </CardHeader>
-                  <CardContent className="p-6">
-                    {regionReleases.filter((r) => r.documents_generated_at).length === 0 ? (
-                      <div className="py-8 text-center text-slate-500 bg-slate-50 rounded-xl border border-dashed border-slate-200">
-                        <FileText className="h-10 w-10 mx-auto mb-2 opacity-50" />
-                        <p className="text-sm font-medium">{t("fieldFix.roNoCshqDocsTitle")}</p>
-                        <p className="text-xs text-slate-400 mt-1">{t("fieldFix.roNoCshqDocsDesc")}</p>
-                      </div>
-                    ) : (
-                      <ul className="space-y-3">
-                        {regionReleases.filter((r) => r.documents_generated_at).map((r) => (
-                          <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-2 border-b border-slate-100 last:border-0">
-                            <div>
-                              <p className="font-medium text-slate-800">{r.region_name}</p>
-                              <p className="text-xs text-slate-500">
-                                {r.region_code} · {t("fieldFix.roDocsGeneratedPrefix")}{" "}
-                                {r.documents_generated_at ? new Date(r.documents_generated_at).toLocaleDateString() : ""}
-                                {r.released_to_rc_at ? t("fieldFix.roReleasedToRoSuffix") : ""}
-                              </p>
-                            </div>
-                            <div className="flex gap-2">
-                              <Button variant="outline" size="sm" className="border-slate-200" onClick={() => handleDownload("cover_letter")}>
-                                <FileDown className="h-4 w-4 mr-1" />
-                                {t("fieldFix.coverLetter")}
-                              </Button>
-                              <Button variant="outline" size="sm" className="border-slate-200" onClick={() => handleDownload("work_order")}>
-                                <FileDown className="h-4 w-4 mr-1" />
-                                {t("fieldFix.workOrder")}
-                              </Button>
-                            </div>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </CardContent>
-                </Card>
               </div>
             </TabsContent>
 
@@ -708,7 +964,10 @@ export function ROFieldFixDetail({
                     <table className="std-data-table w-full text-sm">
                       <thead>
                         <tr>
-                          <th className="text-left font-medium">{t("fieldFix.roThMarket")}</th>
+                          {!isGdView && (
+                            <th className="text-left font-medium">{t("fieldFix.roThRegion")}</th>
+                          )}
+                          <th className="text-left font-medium">{t("fieldFix.roThCountry")}</th>
                           <th className="text-right font-medium">{t("fieldFix.roThTotalVehicle")}</th>
                           <th className="text-right font-medium">{t("fieldFix.roThVehicleProcess")}</th>
                           <th className="text-right font-medium">{t("fieldFix.roThVehicleOpen")}</th>
@@ -719,14 +978,17 @@ export function ROFieldFixDetail({
                       <tbody>
                         {marketRows.length === 0 ? (
                           <tr>
-                            <td className="text-center text-slate-500" colSpan={6}>
+                            <td className="text-center text-slate-500" colSpan={marketProgressColSpan}>
                               {t("fieldFix.roMarketWiseEmpty")}
                             </td>
                           </tr>
                         ) : (
                           marketRows.map((row, idx) => (
-                            <tr key={`${row.market}-${idx}`}>
-                              <td className="font-medium">{row.market || t("fieldFix.overviewEmDash")}</td>
+                            <tr key={`${row.region ?? ""}-${row.country}-${idx}`}>
+                              {!isGdView && (
+                                <td className="font-medium">{row.region || t("fieldFix.overviewEmDash")}</td>
+                              )}
+                              <td className="font-medium">{row.country || t("fieldFix.overviewEmDash")}</td>
                               <td className="text-right">{row.total}</td>
                               <td className="text-right">{row.processed}</td>
                               <td className="text-right">{row.open}</td>
@@ -751,7 +1013,12 @@ export function ROFieldFixDetail({
               <CardTitle className="text-sm font-bold text-slate-900">{t("fieldFix.detailApprovalStatus")}</CardTitle>
             </CardHeader>
             <CardContent className="pt-4">
-              <RoCanonicalPipelineSidebar fieldFix={fieldFix} approvalHistory={approvalHistory} />
+              <RoCanonicalPipelineSidebar
+                fieldFix={fieldFix}
+                approvalHistory={approvalHistory}
+                scopedStatus={!isGdView ? displayStatus : undefined}
+                scopedRoRelease={!isGdView ? scopedRoRelease : null}
+              />
             </CardContent>
           </Card>
         </aside>
@@ -791,32 +1058,46 @@ export function ROFieldFixDetail({
                   {countriesInScope.map((country) => {
                     const alreadyReleased = isCountryAlreadyReleased(country);
                     const checked = alreadyReleased || selectedGdCountries.includes(country);
+                    const checkboxClassName =
+                      "size-[18px] shrink-0 rounded-[4px] border-2 border-solid border-[#D0D5DD] bg-white p-0 text-[#D80C0C] shadow-none data-[state=checked]:border-[#D80C0C] data-[state=checked]:bg-white data-[state=checked]:text-[#D80C0C] focus-visible:ring-0 disabled:opacity-100 [&_svg]:size-3.5";
+                    const labelText = (
+                      <span
+                        className={cn(
+                          "text-sm leading-snug flex-1",
+                          alreadyReleased ? "text-slate-500" : "text-slate-800",
+                        )}
+                      >
+                        {country}
+                        {alreadyReleased ? (
+                          <span className="ml-2 text-xs text-slate-400">
+                            ({t("fieldFix.roAlreadyReleasedToGd", { defaultValue: "Already released" })})
+                          </span>
+                        ) : null}
+                      </span>
+                    );
+
+                    if (alreadyReleased) {
+                      return (
+                        <li key={country} className="flex items-center gap-4 px-3 py-2.5 opacity-70">
+                          <Checkbox className={checkboxClassName} checked={checked} disabled />
+                          {labelText}
+                        </li>
+                      );
+                    }
+
                     return (
-                      <li key={country} className="flex items-center gap-3 px-3 py-2.5">
-                        <Checkbox
-                          id={`gd-country-${country}`}
-                          checked={checked}
-                          disabled={alreadyReleased}
-                          onCheckedChange={() => {
-                            if (alreadyReleased) return;
-                            setSelectedGdCountries((prev) =>
-                              prev.includes(country) ? prev.filter((c) => c !== country) : [...prev, country],
-                            );
-                          }}
-                        />
-                        <label
-                          htmlFor={`gd-country-${country}`}
-                          className={cn(
-                            "text-sm flex-1",
-                            alreadyReleased ? "text-slate-500 cursor-default" : "text-slate-800 cursor-pointer",
-                          )}
-                        >
-                          {country}
-                          {alreadyReleased ? (
-                            <span className="ml-2 text-xs text-slate-400">
-                              ({t("fieldFix.roAlreadyReleasedToGd", { defaultValue: "Already released" })})
-                            </span>
-                          ) : null}
+                      <li key={country}>
+                        <label className="!mb-0 !flex w-full cursor-pointer items-center gap-4 px-3 py-2.5 font-normal hover:bg-slate-50">
+                          <Checkbox
+                            className={checkboxClassName}
+                            checked={checked}
+                            onCheckedChange={() => {
+                              setSelectedGdCountries((prev) =>
+                                prev.includes(country) ? prev.filter((c) => c !== country) : [...prev, country],
+                              );
+                            }}
+                          />
+                          {labelText}
                         </label>
                       </li>
                     );
@@ -835,16 +1116,151 @@ export function ROFieldFixDetail({
               )}
             </div>
             <div className="space-y-2">
+              <Label>Documents to send to GD</Label>
+              {cascadePickLoading ? (
+                <div className="flex items-center gap-2 text-xs text-slate-500 py-1">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  Loading document package…
+                </div>
+              ) : cascadePickItems.length > 0 ? (
+                <ul className="rounded-lg border border-slate-200 divide-y divide-slate-100 max-h-40 overflow-y-auto">
+                  {cascadePickItems.map((item) => {
+                    const checked = selectedCascadeDocIds.includes(item.id);
+                    return (
+                      <li key={item.id}>
+                        <label className="flex cursor-pointer items-start gap-3 px-3 py-2 hover:bg-slate-50">
+                          <Checkbox
+                            className="mt-0.5"
+                            checked={checked}
+                            onCheckedChange={() => {
+                              setSelectedCascadeDocIds((prev) =>
+                                prev.includes(item.id)
+                                  ? prev.filter((id) => id !== item.id)
+                                  : [...prev, item.id],
+                              );
+                            }}
+                          />
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-sm text-slate-800">{item.label}</span>
+                            <span className="block truncate text-xs text-slate-500">{item.file_name}</span>
+                          </span>
+                        </label>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : (
+                <p className="text-xs text-slate-500">No documents from CS are available to cascade.</p>
+              )}
+            </div>
+            <div className="space-y-2">
               <Label>{t("fieldFix.roUploadDocumentsLabel")}</Label>
-              <div className="h-20 rounded-lg border border-dashed border-slate-200 bg-slate-50 flex items-center justify-center text-sm text-slate-500">
-                <Upload className="h-5 w-5 mr-2" />
-                {t("fieldFix.roClickOrDragFiles")}
+              <div
+                role="button"
+                tabIndex={0}
+                aria-disabled={releaseModalUploading}
+                onClick={() => {
+                  if (!releaseModalUploading) releaseModalFileInputRef.current?.click();
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    if (!releaseModalUploading) releaseModalFileInputRef.current?.click();
+                  }
+                }}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  if (!releaseModalUploading) setReleaseModalDragging(true);
+                }}
+                onDragLeave={(e) => {
+                  e.preventDefault();
+                  setReleaseModalDragging(false);
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setReleaseModalDragging(false);
+                  if (releaseModalUploading) return;
+                  const dropped = e.dataTransfer?.files ? Array.from(e.dataTransfer.files) : [];
+                  if (dropped.length > 0) void handleReleaseModalFiles(dropped);
+                }}
+                className={cn(
+                  "flex h-20 cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed text-sm transition-colors",
+                  releaseModalUploading
+                    ? "cursor-not-allowed border-slate-200 bg-slate-50 text-slate-400"
+                    : releaseModalDragging
+                      ? "border-slate-400 bg-slate-100 text-slate-700"
+                      : "border-slate-200 bg-slate-50 text-slate-500 hover:border-slate-400 hover:bg-slate-100",
+                )}
+              >
+                {releaseModalUploading ? (
+                  <>
+                    <Loader2 className="h-5 w-5 animate-spin" />
+                    <span>Uploading…</span>
+                  </>
+                ) : (
+                  <>
+                    <Upload className="h-5 w-5" />
+                    <span>{t("fieldFix.roClickOrDragFiles")}</span>
+                  </>
+                )}
+                <input
+                  ref={releaseModalFileInputRef}
+                  type="file"
+                  multiple
+                  accept={RELEASE_MODAL_ACCEPT}
+                  className="hidden"
+                  onChange={(e) => {
+                    const list = e.target.files ? Array.from(e.target.files) : [];
+                    if (list.length > 0) void handleReleaseModalFiles(list);
+                  }}
+                />
               </div>
+              {releaseModalDocsLoading ? (
+                <div className="flex items-center gap-2 text-xs text-slate-500 py-1">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  Loading documents…
+                </div>
+              ) : releaseModalDocs.length > 0 ? (
+                <ul className="rounded-lg border border-slate-200 divide-y divide-slate-100 max-h-32 overflow-y-auto">
+                  {releaseModalDocs.map((doc) => (
+                    <li key={doc.id} className="flex items-center gap-2 px-3 py-2 text-sm">
+                      <FileText className="h-4 w-4 shrink-0 text-slate-400" />
+                      <span className="min-w-0 flex-1 truncate text-slate-700" title={doc.file_name}>
+                        {doc.file_name}
+                      </span>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8 shrink-0 text-slate-500 hover:text-red-600"
+                        disabled={releaseModalDeletingId === doc.id || releaseModalUploading}
+                        onClick={() => void handleReleaseModalDelete(doc)}
+                        aria-label={`Delete ${doc.file_name}`}
+                      >
+                        {releaseModalDeletingId === doc.id ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <Trash2 className="h-4 w-4" />
+                        )}
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-xs text-slate-500">
+                  PDF, Word, or Excel files (max 10 MB each). GD users see these after you release.
+                </p>
+              )}
             </div>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowReleaseToGdModal(false)}>{t("fieldFix.detailCancel")}</Button>
-            <Button onClick={handleReleaseToGd} disabled={actionLoading || !canSubmitGdRelease}>
+            <Button
+              variant="outline"
+              className={RO_PRIMARY_ACTION_BUTTON_CLASS}
+              onClick={handleReleaseToGd}
+              disabled={actionLoading || !canSubmitGdRelease}
+            >
               {actionLoading ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Send className="h-4 w-4 mr-2" />}
               {t("fieldFix.roReleaseToGd")}
             </Button>
@@ -875,8 +1291,22 @@ export function ROFieldFixDetail({
       <VersionHistoryDialog
         open={showVersionHistory}
         onOpenChange={setShowVersionHistory}
+        fieldFixId={fieldFix.id}
         fieldFixName={fieldFix.name}
         versions={versionTimeline}
+        scopeQuery={versionScopeQuery}
+        onViewVersion={setViewingVersion}
+      />
+
+      <FieldFixVersionViewerDialog
+        open={!!viewingVersion}
+        onOpenChange={(open) => {
+          if (!open) setViewingVersion(null);
+        }}
+        fieldFixId={fieldFix.id}
+        fieldFixName={fieldFix.name}
+        versionLabel={viewingVersion}
+        scopeQuery={versionScopeQuery}
       />
     </div>
   );
@@ -890,9 +1320,13 @@ export function ROFieldFixDetail({
 function RoCanonicalPipelineSidebar({
   fieldFix,
   approvalHistory,
+  scopedStatus,
+  scopedRoRelease,
 }: {
   fieldFix: FieldFix;
   approvalHistory: ApprovalHistoryEntry[];
+  scopedStatus?: string;
+  scopedRoRelease?: ScopedRoRelease | null;
 }) {
   const { t } = useTranslation();
   /**
@@ -900,8 +1334,12 @@ function RoCanonicalPipelineSidebar({
    * next; completed steps anchor the bottom.
    */
   const milestones = useMemo(
-    () => buildPipelineMilestones(fieldFix, approvalHistory).slice().reverse(),
-    [fieldFix, approvalHistory],
+    () =>
+      buildPipelineMilestones(fieldFix, approvalHistory, {
+        scopedStatus,
+        scopedRoRelease,
+      }).slice().reverse(),
+    [fieldFix, approvalHistory, scopedStatus, scopedRoRelease],
   );
   return (
     <div className="relative pl-5 border-l-2 border-slate-200 space-y-5">

@@ -18,7 +18,8 @@ function norm(s) {
 }
 
 function deterministicHashInt(input, modulo) {
-  const h = crypto.createHash('sha1').update(String(input)).digest();
+  // Deterministic mock seeding only — not used for passwords or secrets.
+  const h = crypto.createHash('sha256').update(String(input)).digest();
   // Use first 6 bytes (48 bits) -> safe int in JS
   const n =
     h[0] * 0x10000000000 +

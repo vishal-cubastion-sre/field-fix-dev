@@ -1,7 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
+import { triggerBlobDownload } from '../../../lib/api';
 import dataManagementService, {
   type ImportPreview,
 } from '../services/dataManagementService';
+
+/** Safe basename for client-generated CSV template downloads (table names are snake_case). */
+function toSafeTemplateDownloadName(raw: string | undefined | null): string {
+  const base = String(raw ?? 'template')
+    .trim()
+    .replace(/[^\w.-]+/g, '_')
+    .slice(0, 80);
+  return `${base || 'template'}.template.csv`;
+}
 
 export interface CsvImporterProps {
   canMutate: boolean;
@@ -55,14 +65,16 @@ export default function CsvImporter({
     if (!columnTemplate || columnTemplate.length === 0) return;
     const csv = `${columnTemplate.join(',')}\n`;
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${lockedTable || table || 'template'}.template.csv`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
+    const tableName = lockedTable || table;
+    const allowed =
+      lockedTable != null
+        ? [lockedTable]
+        : importable.length > 0
+          ? importable
+          : null;
+    const baseName =
+      allowed != null && tableName && !allowed.includes(tableName) ? 'template' : tableName;
+    triggerBlobDownload(blob, toSafeTemplateDownloadName(baseName));
   }
 
   function handleFile(file: File) {

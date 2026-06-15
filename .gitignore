@@ -70,6 +70,12 @@ backend/upload/
 # Auto-generated field-fix QM exports (cover letter, work order, VIN list)
 backend/field_fix_documents/
 
+# Local document generation scratch / debug outputs
+backend/tmp/
+
+# Local signature image storage (dev / non-blob mode — never commit PNGs)
+backend/signature_storage/
+
 # Docker
 .docker/
 

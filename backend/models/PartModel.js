@@ -79,5 +79,40 @@ export class PartModel {
     const result = await query('DELETE FROM field_fix_parts WHERE id = $1 RETURNING *', [id]);
     return result.rows[0] || null;
   }
+
+  static async deleteByFieldFixId(fieldFixId, client = null) {
+    const run = client ? (text, params) => client.query(text, params) : query;
+    await run('DELETE FROM field_fix_parts WHERE field_fix_id = $1', [fieldFixId]);
+  }
+
+  /** Replace all parts for a field fix (delete then insert). */
+  static async replaceForFieldFix(fieldFixId, parts = [], client = null) {
+    const run = client ? (text, params) => client.query(text, params) : query;
+    await PartModel.deleteByFieldFixId(fieldFixId, client);
+    if (!Array.isArray(parts) || parts.length === 0) return [];
+
+    const insertedParts = [];
+    for (const part of parts) {
+      const result = await run(
+        `
+        INSERT INTO field_fix_parts (field_fix_id, part_number, description, description_jap, quantity_per_vin, order_type, is_alternative, source_of_supply)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        RETURNING *
+      `,
+        [
+          fieldFixId,
+          part.part_number,
+          part.description || null,
+          part.description_jap || null,
+          part.quantity_per_vin || 1,
+          part.order_type || 'FOC',
+          part.is_alternative ?? false,
+          part.source_of_supply || null,
+        ]
+      );
+      insertedParts.push(result.rows[0]);
+    }
+    return insertedParts;
+  }
 }
 

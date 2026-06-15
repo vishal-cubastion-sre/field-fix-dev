@@ -32,6 +32,8 @@ import { FormField } from "../../../app/components/field-fix";
 import { WscMarketBucketPopover } from "../components/WscMarketBucketPopover";
 import { SegmentRegionReadonlyCards } from "../components/SegmentRegionReadonlyCards";
 import { validateKitPartForSave } from "../utils/kitPartValidation";
+import { parseCftNumber } from "../../../utils/parseRouteId";
+import { navigateToCftEditor } from "../utils/cftEditorNavigation";
 import { getKitPartDisplayDescription, normalizeKitPartFromStorage } from "../utils/kitPartDisplay";
 import { useTranslation } from "react-i18next";
 
@@ -355,17 +357,21 @@ export function CodeGenerationCreatePage() {
         const run = async () => {
             if (countries.length === 0) return;
 
-            const locState = location.state as { editRecord?: any } | null | undefined;
+            const locState = location.state as
+                | { editRecord?: any; editCftNumber?: string }
+                | null
+                | undefined;
             const stateRecord = locState?.editRecord;
-            const cftParam = searchParams.get("cft");
-            const targetCft = stateRecord?.cft_number || cftParam || null;
+            const stateCft = parseCftNumber(locState?.editCftNumber);
+            const cftParam = parseCftNumber(searchParams.get("cft"));
+            const targetCft = parseCftNumber(stateRecord?.cft_number) || stateCft || cftParam || null;
             if (!targetCft) return;
             if (editHydratedCftRef.current === targetCft) return;
 
             let record = stateRecord;
-            if (!record && cftParam) {
+            if (!record) {
                 try {
-                    record = await api.masterCft.getByCftNumber(cftParam);
+                    record = await api.masterCft.getByCftNumber(targetCft);
                 } catch (e) {
                     console.error("Failed to load CFT for edit", e);
                     return;
@@ -376,14 +382,7 @@ export function CodeGenerationCreatePage() {
 
             applyRecordToForm(record);
             editHydratedCftRef.current = record.cft_number;
-            navigate(
-                {
-                    pathname: "/code-generation/create",
-                    search: `?cft=${encodeURIComponent(record.cft_number)}`,
-                    state: {},
-                },
-                { replace: true }
-            );
+            navigateToCftEditor(navigate, record.cft_number, { replace: true });
         };
         run();
         return () => {
@@ -642,17 +641,11 @@ export function CodeGenerationCreatePage() {
 
     const handleLoadCftRecord = (record: any) => {
         applyRecordToForm(record);
-        if (record.cft_number) {
-            editHydratedCftRef.current = record.cft_number;
+        const safeCft = parseCftNumber(record?.cft_number);
+        if (safeCft) {
+            editHydratedCftRef.current = safeCft;
         }
-        navigate(
-            {
-                pathname: "/code-generation/create",
-                search: record.cft_number ? `?cft=${encodeURIComponent(record.cft_number)}` : "",
-                state: {},
-            },
-            { replace: true }
-        );
+        navigateToCftEditor(navigate, record?.cft_number, { replace: true });
     };
 
     const handleViewDetail = (record: any) => {
@@ -1150,7 +1143,7 @@ export function CodeGenerationCreatePage() {
                                         </TableCell>
                                         <TableCell className="font-semibold text-slate-700 text-sm align-middle border-x border-slate-100">{record.cft_number}</TableCell>
                                         <TableCell className="align-middle border-x border-slate-100 py-3">
-                                            <div className="flex flex-wrap gap-1.5 items-start justify-start max-w-[180px] min-h-[2.5rem]">
+                                            <div className="flex min-w-[16.5rem] w-[16.5rem] flex-wrap items-center justify-start gap-1.5">
                                                 {wscCodesArr.map((w: any, idx: number) => (
                                                     <Badge key={idx} variant="outline" className="bg-[#F8FAFC] text-[#64748B] border border-slate-100 font-medium text-[11px] rounded-md h-6 px-2 shadow-none whitespace-nowrap shrink-0">
                                                         {w.wsc_code}

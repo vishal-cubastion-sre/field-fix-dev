@@ -69,6 +69,12 @@ import {
   vinSearchExportValue,
 } from './VinSearchResultsTable';
 import { PageContainer, PageContent, PagePanel } from '../layout';
+import {
+  joinIdList,
+  parseIdListFromUrl,
+  type UniversalSearchBoxFilters as BoxFilters,
+} from './universalSearchFilters';
+import { MultiSelectDropdown } from '../common/columnFilterInputs';
 
 const SCOPE_OPTIONS: SearchScope[] = [
   'all',
@@ -106,16 +112,6 @@ const OUTLINE_PRIMARY_BUTTON_CLASS =
 /** Sheet footer Clear — grey outline; no hover shift. */
 const CLEAR_OUTLINE_BUTTON_CLASS =
   'h-11 min-w-[72px] rounded-[8px] transition-none !border !border-[#E4E7EC] !bg-white px-6 text-[14px] !font-medium text-[#667085] shadow-none hover:!border-[#E4E7EC] hover:!bg-white hover:!text-[#667085]';
-
-interface BoxFilters {
-  status?: string;
-  type?: string;
-  region_id?: string;
-  country_id?: string;
-  vehicle_model_id?: string;
-  release_date_from?: string;
-  end_date_to?: string;
-}
 
 interface UniversalSearchPageProps {
   roRegionId?: string | null;
@@ -238,7 +234,6 @@ export function UniversalSearchPage({ roRegionId, gdCountry }: UniversalSearchPa
   // Pending filters: user edits these freely; applied filters are committed via "Filter" or auto on select.
   const [pending, setPending] = useState<BoxFilters>({});
   const [applied, setApplied] = useState<BoxFilters>({});
-
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(false);
   const [paging, setPaging] = useState(false);
@@ -247,6 +242,7 @@ export function UniversalSearchPage({ roRegionId, gdCountry }: UniversalSearchPa
   const isFirstUrlHydrateRef = useRef(true);
   const [data, setData] = useState<FieldFixSearchResponse | null>(null);
   const [vinData, setVinData] = useState<VinSearchResponse | null>(null);
+  const [vinSearchError, setVinSearchError] = useState<string | null>(null);
 
   const [regions, setRegions] = useState<Region[]>([]);
   const [countries, setCountries] = useState<Country[]>([]);
@@ -260,6 +256,7 @@ export function UniversalSearchPage({ roRegionId, gdCountry }: UniversalSearchPa
   const [partsDialog, setPartsDialog] = useState<{
     open: boolean;
     fieldFixId: string | null;
+    cftNumber?: string | null;
     label?: string;
     fallbackPartNumbers?: string[];
   }>({ open: false, fieldFixId: null });
@@ -270,11 +267,8 @@ export function UniversalSearchPage({ roRegionId, gdCountry }: UniversalSearchPa
   }, []);
 
   useEffect(() => {
-    void api.master
-      .getCountries(pending.region_id || applied.region_id)
-      .then(setCountries)
-      .catch(() => setCountries([]));
-  }, [pending.region_id, applied.region_id]);
+    void api.master.getCountries().then(setCountries).catch(() => setCountries([]));
+  }, []);
 
   // Initialize state from URL once on mount (and on navigation to the page).
   useEffect(() => {
@@ -291,6 +285,8 @@ export function UniversalSearchPage({ roRegionId, gdCountry }: UniversalSearchPa
       vehicle_model_id: searchParams.get('vehicle_model_id') || undefined,
       release_date_from: searchParams.get('release_date_from') || undefined,
       end_date_to: searchParams.get('end_date_to') || undefined,
+      cft_number: searchParams.get('cft_number') || undefined,
+      wsc_code: searchParams.get('wsc_code') || undefined,
     };
     setQuery(nextQuery);
     setScope(nextScope);
@@ -320,16 +316,28 @@ export function UniversalSearchPage({ roRegionId, gdCountry }: UniversalSearchPa
       const entries: [keyof BoxFilters, string][] = [
         ['type', 'type'],
         ['status', 'status'],
-        ['region_id', 'region_id'],
-        ['country_id', 'country_id'],
         ['vehicle_model_id', 'vehicle_model_id'],
         ['release_date_from', 'release_date_from'],
         ['end_date_to', 'end_date_to'],
+        ['cft_number', 'cft_number'],
+        ['wsc_code', 'wsc_code'],
       ];
       for (const [stateKey, paramKey] of entries) {
         const v = next.filters[stateKey];
-        if (v) params.set(paramKey, v);
+        if (v && !Array.isArray(v)) params.set(paramKey, String(v));
         else params.delete(paramKey);
+      }
+      const regionIds = joinIdList(next.filters.region_ids);
+      if (regionIds) params.set('region_ids', regionIds);
+      else {
+        params.delete('region_ids');
+        params.delete('region_id');
+      }
+      const countryIds = joinIdList(next.filters.country_ids);
+      if (countryIds) params.set('country_ids', countryIds);
+      else {
+        params.delete('country_ids');
+        params.delete('country_id');
       }
       setSearchParams(params, { replace: true });
     },
@@ -355,6 +363,7 @@ export function UniversalSearchPage({ roRegionId, gdCountry }: UniversalSearchPa
 
     if (submittedScope === 'vin') {
       setData(null);
+      setVinSearchError(null);
       api.search
         .vins({
           q: submittedQuery,
@@ -364,18 +373,33 @@ export function UniversalSearchPage({ roRegionId, gdCountry }: UniversalSearchPa
           gd_country: gdCountry || null,
           status: applied.status,
           type: applied.type,
-          region_id: applied.region_id,
-          country_id: applied.country_id,
+          region_ids: joinIdList(applied.region_ids),
+          country_ids: joinIdList(applied.country_ids),
           vehicle_model_id: applied.vehicle_model_id,
           release_date_from: applied.release_date_from,
           end_date_to: applied.end_date_to,
+          cft_number: applied.cft_number,
+          wsc_code: applied.wsc_code,
         })
-        .then(setVinData)
-        .catch(() => setVinData(null))
+        .then((res) => {
+          setVinData(res);
+          setVinSearchError(null);
+        })
+        .catch((err: unknown) => {
+          setVinData(null);
+          const message =
+            err instanceof Error
+              ? err.message
+              : typeof err === 'string'
+                ? err
+                : 'VIN search failed';
+          setVinSearchError(message);
+        })
         .finally(finish);
       return;
     }
     setVinData(null);
+    setVinSearchError(null);
     api.search
       .fieldFixes({
         q: submittedQuery,
@@ -386,11 +410,13 @@ export function UniversalSearchPage({ roRegionId, gdCountry }: UniversalSearchPa
         gd_country: gdCountry || null,
         status: applied.status,
         type: applied.type,
-        region_id: applied.region_id,
-        country_id: applied.country_id,
+        region_ids: joinIdList(applied.region_ids),
+        country_ids: joinIdList(applied.country_ids),
         vehicle_model_id: applied.vehicle_model_id,
         release_date_from: applied.release_date_from,
         end_date_to: applied.end_date_to,
+        cft_number: applied.cft_number,
+        wsc_code: applied.wsc_code,
       })
       .then(setData)
       .catch(() => setData(null))
@@ -445,55 +471,58 @@ export function UniversalSearchPage({ roRegionId, gdCountry }: UniversalSearchPa
       'type',
       'status',
       'region_id',
+      'region_ids',
       'country_id',
+      'country_ids',
       'vehicle_model_id',
       'release_date_from',
       'end_date_to',
+      'cft_number',
+      'wsc_code',
     ] as const) {
       params.delete(k);
     }
+    setCountrySearch('');
+    setRegionSearch('');
     setSearchParams(params, { replace: true });
   };
 
-  const syncFiltersToUrl = (next: BoxFilters) => {
+  const syncFiltersToUrl = useCallback((next: BoxFilters) => {
     const params = new URLSearchParams(searchParams);
     const entries: [keyof BoxFilters, string][] = [
       ['type', 'type'],
       ['status', 'status'],
-      ['region_id', 'region_id'],
-      ['country_id', 'country_id'],
       ['vehicle_model_id', 'vehicle_model_id'],
       ['release_date_from', 'release_date_from'],
       ['end_date_to', 'end_date_to'],
+      ['cft_number', 'cft_number'],
+      ['wsc_code', 'wsc_code'],
     ];
     for (const [stateKey, paramKey] of entries) {
       const v = next[stateKey];
-      if (v) params.set(paramKey, v);
+      if (v && !Array.isArray(v)) params.set(paramKey, String(v));
       else params.delete(paramKey);
     }
+    const regionIds = joinIdList(next.region_ids);
+    if (regionIds) params.set('region_ids', regionIds);
+    else {
+      params.delete('region_ids');
+      params.delete('region_id');
+    }
+    const countryIds = joinIdList(next.country_ids);
+    if (countryIds) params.set('country_ids', countryIds);
+    else {
+      params.delete('country_ids');
+      params.delete('country_id');
+    }
     setSearchParams(params, { replace: true });
-  };
+  }, [searchParams, setSearchParams]);
 
   const removeAppliedFilter = (key: keyof BoxFilters) => {
     const next: BoxFilters = { ...applied, [key]: undefined };
-    if (key === 'region_id') {
-      next.country_id = undefined;
-    }
-    setPending((p) => {
-      const np = { ...p, ...next };
-      if (key === 'region_id') np.country_id = undefined;
-      return np;
-    });
-    setApplied((a) => {
-      const na = { ...a, ...next };
-      if (key === 'region_id') na.country_id = undefined;
-      return na;
-    });
-    syncFiltersToUrl(
-      key === 'region_id'
-        ? { ...next, country_id: undefined }
-        : next,
-    );
+    setPending((p) => ({ ...p, ...next }));
+    setApplied((a) => ({ ...a, ...next }));
+    syncFiltersToUrl(next);
     setPage(1);
   };
 
@@ -568,16 +597,20 @@ export function UniversalSearchPage({ roRegionId, gdCountry }: UniversalSearchPa
 
   const appliedFilterChips = useMemo(() => {
     const chips: { key: keyof BoxFilters; label: string }[] = [];
-    if (applied.region_id) {
+    if (applied.region_ids?.length) {
       chips.push({
-        key: 'region_id',
-        label: regions.find((r) => r.id === applied.region_id)?.name || applied.region_id,
+        key: 'region_ids',
+        label: applied.region_ids
+          .map((id) => regions.find((r) => r.id === id)?.name || id)
+          .join(', '),
       });
     }
-    if (applied.country_id) {
+    if (applied.country_ids?.length) {
       chips.push({
-        key: 'country_id',
-        label: countries.find((c) => c.id === applied.country_id)?.name || applied.country_id,
+        key: 'country_ids',
+        label: applied.country_ids
+          .map((id) => countries.find((c) => c.id === id)?.name || id)
+          .join(', '),
       });
     }
     if (applied.type) chips.push({ key: 'type', label: applied.type });
@@ -604,6 +637,12 @@ export function UniversalSearchPage({ roRegionId, gdCountry }: UniversalSearchPa
         key: 'end_date_to',
         label: `${t('universalSearch.filters.endTo', 'End Date')}: ${formatDisplayDate(applied.end_date_to)}`,
       });
+    }
+    if (applied.cft_number) {
+      chips.push({ key: 'cft_number', label: `CFT: ${applied.cft_number}` });
+    }
+    if (applied.wsc_code) {
+      chips.push({ key: 'wsc_code', label: `WSC: ${applied.wsc_code}` });
     }
     return chips;
   }, [applied, regions, countries, vehicleModels, t]);
@@ -844,19 +883,21 @@ export function UniversalSearchPage({ roRegionId, gdCountry }: UniversalSearchPa
                 </FilterField>
 
                 <FilterField label="Country">
-                  <DropdownSelect
-                    value={pending.country_id || ''}
-                    onValueChange={(value: string) =>
-                      setPending((p) => ({ ...p, country_id: value || undefined }))
+                  <MultiSelectDropdown
+                    selectedIds={pending.country_ids || []}
+                    onChange={(ids) =>
+                      setPending((p) => ({
+                        ...p,
+                        country_ids: ids.length ? ids : undefined,
+                      }))
                     }
-                    placeholder="Select Country"
-                    triggerClassName={FILTER_DROPDOWN_TRIGGER_CLASS}
-                    searchable
-                    searchPlaceholder="Search country…"
                     options={countries.map((country) => ({
-                      value: country.id,
+                      id: country.id,
                       label: country.name,
                     }))}
+                    placeholder="All Countries"
+                    searchPlaceholder="Search country…"
+                    triggerClassName={FILTER_DROPDOWN_TRIGGER_CLASS}
                   />
                 </FilterField>
 
@@ -954,6 +995,7 @@ export function UniversalSearchPage({ roRegionId, gdCountry }: UniversalSearchPa
                 loading={loading}
                 paging={paging}
                 query={submittedQuery}
+                error={vinSearchError}
               />
             ) : (
             <div className="relative overflow-hidden rounded-[10px] border border-[#E5E7EB] bg-white shadow-[0_1px_2px_rgba(16,24,40,0.05)]">
@@ -1156,6 +1198,7 @@ export function UniversalSearchPage({ roRegionId, gdCountry }: UniversalSearchPa
                                 setPartsDialog({
                                   open: true,
                                   fieldFixId: row.id,
+                                  cftNumber: row.cft_number ?? null,
                                   label: title,
                                   fallbackPartNumbers: parts,
                                 })
@@ -1247,6 +1290,7 @@ export function UniversalSearchPage({ roRegionId, gdCountry }: UniversalSearchPa
         open={partsDialog.open}
         onOpenChange={(open) => setPartsDialog((prev) => ({ ...prev, open }))}
         fieldFixId={partsDialog.fieldFixId}
+        cftNumber={partsDialog.cftNumber}
         fieldFixLabel={partsDialog.label}
         fallbackPartNumbers={partsDialog.fallbackPartNumbers}
       />

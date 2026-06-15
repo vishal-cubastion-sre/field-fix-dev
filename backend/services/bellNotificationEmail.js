@@ -116,10 +116,11 @@ export async function buildLocalizedBellRows(opts) {
 /**
  * @param {Array<{ id: any; email?: string|null }>} prefs
  * @param {Array<{ user_id: any; title: string; message: string }>} rows
- * @param {{ isMessageHtml?: boolean }} [mailOpts]
+ * @param {{ isMessageHtml?: boolean; suppressEmail?: boolean }} [mailOpts]
  */
 export async function sendBellEmailsForPrefs(prefs, rows, mailOpts = {}) {
-  const { isMessageHtml = false } = mailOpts;
+  const { isMessageHtml = false, suppressEmail = false } = mailOpts;
+  if (suppressEmail) return;
   const byId = new Map(rows.map((r) => [String(r.user_id), r]));
   for (const u of prefs) {
     const email = String(u.email || '').trim();
